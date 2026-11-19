@@ -25,14 +25,15 @@ type AnySkillComponent = React.ComponentType<
  * [MERGE] 聊天流内嵌 UI Skill 块：按帧里的 skill_name 查注册表取组件渲染。
  * 未知 skill_name 直接不渲染（后端加新技能而前端未发布时不影响对话）。
  */
-function SkillBlock({ frame }: { frame: SkillUiFrame }) {
+function SkillBlock({ frame, messageId }: { frame: SkillUiFrame; messageId: string }) {
   const dispatch = useDispatch<AppDispatch>();
   const [submitting, setSubmitting] = useState(false);
   // [MERGE] 修复 167：已提交态以消息里落库的账本为准——切会话（历史重取、消息 id 会重生成）
   // 或刷新后，卡片仍为锁定态且预览能复原各段选中项；本轮刚提交的由本地 done 立即接管，
   // 两者只需其一为真即视为已提交
   const persisted = frame.submitted;
-  const [done, setDone] = useState(() => Boolean(persisted));
+  const [done, setDone] = useState(false);
+  const submitted = Boolean(persisted) || done;
 
   // [MERGE] 提交走 store 的 SSE thunk：按帧里的 skill_name 路由到对应提交端点，
   // 后端落库后直接续跑后续编排（住宿→餐饮→行程），回复以新的助手气泡接着出现在对话里；
@@ -43,16 +44,16 @@ function SkillBlock({ frame }: { frame: SkillUiFrame }) {
       setSubmitting(true);
       try {
         const res = await dispatch(
-          submitTrainSkillThunk({ skillName: frame.skill_name, payload }),
+          submitTrainSkillThunk({ messageId, skillName: frame.skill_name, payload }),
         ).unwrap();
         if (res.ok) setDone(true); // 成功：卡片转入"已提交"态并继续留在对话里
-        // 失败保持展开供重选（仅提示错误）
-        else if (res.msg) dispatch(showToast({ message: res.msg, type: 'error' }));
+        if (res.msg) dispatch(showToast({ message: res.msg, type: 'error' }));
+        return res;
       } finally {
         setSubmitting(false);
       }
     },
-    [dispatch, submitting, frame.skill_name],
+    [dispatch, submitting, frame.skill_name, messageId],
   );
 
   const handleRequery = useCallback(
@@ -68,12 +69,12 @@ function SkillBlock({ frame }: { frame: SkillUiFrame }) {
   // 交由外层 pointer-events 锁 + 组件 submitted 标记共同禁用交互，避免重复提交
 
   return (
-    <div className={`mt-3${submitting || done ? ' pointer-events-none' : ''}`}>
+    <div className={`mt-3${submitting || submitted ? ' pointer-events-none' : ''}`}>
       <SkillComp
         data={frame.data as TrainMultiSegmentSkillData}
         onSubmit={handleSubmit}
         submitting={submitting}
-        submitted={done}
+        submitted={submitted}
         initialSelections={persisted?.selections}
         onRequery={frame.skill_name === 'train_multi_segment' ? handleRequery : undefined}
       />
@@ -194,7 +195,7 @@ function MessageItem({ message, isStreamingTarget }: MessageItemProps) {
 
         {/* [MERGE] 内嵌 UI Skill（如多段高铁选择卡片）：流结束后才渲染，
             提交成功后卡片保留并锁定（已提交态） */}
-        {message.skillUi && !isStreamingTarget && <SkillBlock frame={message.skillUi} />}
+        {message.skillUi && !isStreamingTarget && <SkillBlock frame={message.skillUi} messageId={message.id} />}
       </div>
     </div>
   );

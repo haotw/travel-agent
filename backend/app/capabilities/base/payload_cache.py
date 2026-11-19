@@ -33,6 +33,9 @@ class PayloadCache(Generic[T]):  # 提交核对用的缓存：记下推给用户
         """取这个会话最近一次发出去的候选，没有就返回 None"""
         return self._data.get(cache_key or self._DEFAULT_KEY)  # 没传键就用默认键
 
+    def discard(self, cache_key: Optional[str] = None) -> None:
+        self._data.pop(cache_key or self._DEFAULT_KEY, None)
+
     def store(self, payload: T, cache_key: Optional[str] = None) -> None:  # 存一份
         """存这个会话的候选（用户提交时拿来核对）"""
         key = cache_key or self._DEFAULT_KEY  # 没传键就用默认键

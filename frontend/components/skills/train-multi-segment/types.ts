@@ -94,12 +94,11 @@ export interface TrainMultiSegmentSkillData {
  * 子步骤状态机（按 segments.length 动态展开，不写死段数）
  *   select   段选择阶段：配合 stepIndex（0 … N-1）表示正在选第 N 段
  *   preview  预览汇总页（第 N+1 步），唯一提供【提交确认】的页面
- *   submit   已提交（按钮置为已提交态；逐段单独确认已取消）
  *
  * 以 3 段为例，用户实际看到的步序是：选 s1 → 选 s2 → 选 s3 → 预览汇总，
  * 即 N 段行程共有 N 个选择步 + 1 个预览步；4 段则自动变成 4+1 步。
  */
-export type TrainStage = 'select' | 'preview' | 'submit';
+export type TrainStage = 'select' | 'preview';
 
 /** 选择账本：segment_id → option_id（单一数据源，回退修改只需覆盖对应项） */
 export type TrainSelectionMap = Record<string, string>;
@@ -109,6 +108,12 @@ export interface TrainMultiSegmentSubmitPayload {
   skill_name: TrainMultiSegmentSkillName;
   /** 按 segments 顺序提交，每段带 segment_id + option_id（身份）+ trainNo（展示用） */
   segments: Array<{ segment_id: string; option_id: string; trainNo: string; candidate_version: number }>;
+}
+
+export interface SkillSubmitResult {
+  ok: boolean;
+  msg: string;
+  updatedSegments?: TrainSegment[];
 }
 
 export interface TrainRequeryResult {

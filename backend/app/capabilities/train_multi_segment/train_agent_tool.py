@@ -10,7 +10,7 @@
 import asyncio  # asyncio：各段一起查
 import json
 import re
-from typing import Any, Optional  # 类型提示
+from typing import Any, Awaitable, Callable, Optional  # 类型提示
 
 from langchain_core.tools import BaseTool  # 工具基类
 
@@ -380,7 +380,9 @@ def _valid_clock(value: str | None) -> bool:
 
 
 async def requery_train_segment(cache_key: str, segment_id: str, candidate_version: int,
-                                criteria: TrainSearchCriteria) -> TrainRequeryResult:
+                                criteria: TrainSearchCriteria, *,
+                                save_card: Callable[[TrainMultiSegmentPayload], Awaitable[None]] | None = None,
+                                ) -> TrainRequeryResult:
     """只替换当前段；旧版本、伪造车站和非法时间均不改缓存。"""
     cached = get_cached_payload(cache_key)
     if cached is None:
@@ -402,9 +404,10 @@ async def requery_train_segment(cache_key: str, segment_id: str, candidate_versi
         return TrainRequeryResult(ok=False, code="INVALID_STATION", msg=f"出发站不属于{segment.from_}")
     if criteria.to_station_code and criteria.to_station_code not in to_codes:
         return TrainRequeryResult(ok=False, code="INVALID_STATION", msg=f"到达站不属于{segment.to}")
-    station_changed = bool(criteria.from_station_code or criteria.to_station_code or
+    needs_query = bool(not segment.full_train_list or criteria.from_station_code or criteria.to_station_code or
+                           segment.criteria.from_station_code or segment.criteria.to_station_code or
                            criteria.seat_type != segment.criteria.seat_type)
-    if station_changed:
+    if needs_query:
         tool = await _resolve_query_tool()
         if tool is None:
             return TrainRequeryResult(ok=False, code="QUERY_FAILED", msg="12306 数据源暂不可用", segment=segment)
@@ -425,7 +428,11 @@ async def requery_train_segment(cache_key: str, segment_id: str, candidate_versi
     updated = segment.model_copy(update={"candidate_version": segment.candidate_version + 1,
         "criteria": criteria, "full_train_list": full, "train_list": matched[:10], "query_status": status,
         "query_message": "" if status == "OK" else ("条件内有班次但暂无可购买席位" if matched else "条件内没有匹配班次")})
-    cached.segments[cached.segments.index(segment)] = updated
+    segments = [updated if item.segment_id == segment_id else item for item in cached.segments]
+    if save_card is not None:
+        await save_card(cached.model_copy(update={"segments": segments}))
+    # 签名缓存和提交缓存共享这张卡片，历史保存成功后再一起发布候选。
+    cached.segments = segments
     _PAYLOAD_CACHE.store(cached, cache_key)
     return TrainRequeryResult(ok=status == "OK", code=status, msg=updated.query_message or "已更新当前段候选", segment=updated)
 
@@ -464,11 +471,14 @@ def validate_train_submission(  # 提交时核对：只认 option_id
             ok=False, code="SEGMENT_NOT_FOUND",  # 结果码
             msg=f"不存在的行程段：{'、'.join(unknown)}；合法段为 {'、'.join(by_id)}",  # 提示语
         )  # 返回写完了
-    stale = [item.segment_id for item in items
-             if item.candidate_version != by_id[item.segment_id].candidate_version]
+    versions = {item.segment_id: item.candidate_version for item in items}
+    stale = [segment for segment in cached.segments
+             if segment.segment_id in versions and versions[segment.segment_id] != segment.candidate_version]
     if stale:
+        routes = "、".join(f"{segment.from_} → {segment.to}" for segment in stale)
         return TrainSubmitResult(ok=False, code="STALE_CANDIDATE",
-                                 msg=f"以下行程段候选已更新，请刷新后重新选择：{'、'.join(stale)}")
+                                 msg=f"{routes}的车次已更新，请重新确认这些行程段",
+                                 updated_segments=stale)
     bad_train = [  # 找不在候选列表里的车次，防止前端乱传
         f"{item.segment_id}·{item.option_id}" for item in items  # 段号加车次，方便提示
         if item.option_id not in {t.option_id for t in by_id[item.segment_id].train_list}  # 选的编号不在这段的候选里

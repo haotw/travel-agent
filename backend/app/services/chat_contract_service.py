@@ -79,6 +79,16 @@ class _SkillUiRecorder:  # 定义类 _SkillUiRecorder
     def __aiter__(self):
         return self._inner.__aiter__()  # 调 self._inner.__aiter__，把结果返回
 
+async def get_latest_skill_ui_message(db: AsyncSession, conversation_id, skill_name: str) -> Message | None:
+    """找到会话里最近一张指定类型的卡片。"""
+    query = (select(Message)
+             .where(Message.conversation_id == conversation_id, Message.role == "assistant",
+                    Message.extra_info["skill_ui"]["skill_name"].as_string() == skill_name)
+             .order_by(Message.created_at.desc(), Message.id.desc())
+             .limit(1))
+    return (await db.execute(query)).scalar_one_or_none()
+
+
 async def mark_skill_ui_submitted(  # 定义异步函数 mark_skill_ui_submitted：收 db、conversation_id、skill_name、payload，不返回值
     db: AsyncSession, conversation_id, skill_name: str, payload,  # 参数 db、conversation_id、skill_name、payload
 ) -> None:  # 参数写完了，返回 None
@@ -96,20 +106,12 @@ async def mark_skill_ui_submitted(  # 定义异步函数 mark_skill_ui_submitted
             picked = seg.get("option_id") or seg.get("hotel_id") or seg.get("brand_id")  # seg 里的 option_id，存到 picked
             if sid and picked:  # sid 有值 并且 picked 有值就走这里
                 selections[str(sid)] = str(picked)  # picked 转成字符串，存到 selections[sid 转成字符串]
-        rows = (await db.execute(  # 查库，把结果全部取出来，存到 rows
-            select(Message)  # 传 查 Message 的语句
-            .where(Message.conversation_id == conversation_id, Message.role == "assistant")  # 接着加过滤条件
-            .order_by(Message.created_at.desc())  # 接着按这个排序
-            .limit(10)  # 接着最多取这么多条
-        )).scalars().all()  # 传 调 取每行的第一列.all
-        for msg in rows:  # 挨个遍历 rows，每次拿到 msg
-            extra = dict(msg.extra_info or {})  # msg.extra_info（没有就用 空字典） 转成字典，存到 extra
-            frame = extra.get("skill_ui")  # extra 里的 skill_ui，存到 frame
-            if isinstance(frame, dict) and frame.get("skill_name") == skill_name:  # 这几个条件都满足就走这里
-                extra["skill_ui"] = {**frame, "submitted": {"selections": selections}}  # 把 extra 的 skill_ui 设成 一个字典
-                msg.extra_info = extra  # 要整个重新赋值，SQLAlchemy 才知道这个 JSON 字段改过了
-                await db.commit()  # 标题改了，先提交
-                return  # 到这就结束，不往下走了
+        msg = await get_latest_skill_ui_message(db, conversation_id, skill_name)
+        if msg is not None:
+            extra = msg.extra_info
+            frame = {**extra["skill_ui"], "submitted": {"selections": selections}}
+            msg.extra_info = {**extra, "skill_ui": frame}
+            await db.commit()
     except Exception:  # 清单生成失败走这里
         app_logger.exception("卡片提交态落库失败（仅影响历史回放，不影响主流程）")  # 打错误日志，连堆栈一起记：卡片提交态落库失败仅影响历史回放
 

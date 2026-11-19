@@ -12,16 +12,15 @@
  *        第 N+1 步 预览汇总 → 仅此页提供【提交确认】
  *   3. 支持【上一步】回退修改前面已选中的车次。
  *   4. 取消逐段单独确认，只在预览页做一次全局提交。
- *   5. 当前子步骤未选车次时【下一步】置灰不可点；**该段 train_list 为空（本次实时无候选）时例外：
- *      视为"可跳过"，只提示不阻塞，【下一步】【预览全部行程】保持可用**。
+ *   5. 各段都需要选择车次。空候选段可以调整条件后重新查询。
  *   6. **不做任何列车时间冲突校验**：不比对到站/发车先后，界面也不出现冲突提示。
- *   7. 提交时只回传「有候选且已选中」的段，空段整条不进 segments（带空 option_id 会被后端
- *      以 MISSING_OPTION_ID 拒绝）；后端对空段不判"漏选"，放行时以占位文案 + 估算费用计入。
+ *   7. 提交时发送各段选择和候选版本，收到版本冲突时只要求重选过期段。
  */
 
 import { memo, useCallback, useMemo, useState } from 'react';
 import {
   TRAIN_MULTI_SEGMENT_SKILL,
+  type SkillSubmitResult,
   type TrainMultiSegmentSkillData,
   type TrainMultiSegmentSubmitPayload,
   type TrainOption,
@@ -37,7 +36,7 @@ export interface TrainMultiSegmentProps {
   /** 后端 Skill 出参（并行查询后的结构化数据） */
   data: TrainMultiSegmentSkillData;
   /** 全局提交回调：仅在预览页点击【提交确认】时触发一次 */
-  onSubmit: (payload: TrainMultiSegmentSubmitPayload) => void;
+  onSubmit: (payload: TrainMultiSegmentSubmitPayload) => Promise<SkillSubmitResult | undefined> | void;
   /** 提交中标记（由上层控制，用于置灰提交按钮） */
   submitting?: boolean;
   /** [MERGE] 已提交标记：卡片提交成功后仍保留在对话流中展示，此时锁定交互（上一步/提交均禁用） */
@@ -239,7 +238,7 @@ function TrainMultiSegment({
   const [segments, setSegments] = useState(data.segments);
 
   /** 状态机当前阶段（交互规则的唯一流向控制；段数由 segments.length 决定） */
-  const [stage, setStage] = useState<TrainStage>(submitted ? 'submit' : 'select');
+  const [stage, setStage] = useState<TrainStage>('select');
   /** 当前段下标 0 … N-1（预览阶段保持在末段，便于【上一步】回到末段改选） */
   const [stepIndex, setStepIndex] = useState(0);
   /** 选择账本：segment_id → option_id */
@@ -254,7 +253,7 @@ function TrainMultiSegment({
   const [requerying, setRequerying] = useState(false);
   const [filterError, setFilterError] = useState('');
 
-  const isPreview = stage === 'preview' || stage === 'submit';
+  const isPreview = submitted || stage === 'preview';
   const isLastStep = stepIndex >= segments.length - 1;
   const currentSegment = segments[stepIndex];
   const currentSelection = currentSegment
@@ -263,12 +262,12 @@ function TrainMultiSegment({
   /** 空候选不再跳过：用户需调整条件、重试或更换交通方式。 */
   const currentEmpty = Boolean(currentSegment) && currentSegment.train_list.length === 0;
 
-  /** 全部「有候选」的段已选 + 未提交 → 才允许提交（空段不参与，由后端占位放行） */
+  /** 所有行程段都选定车次后才能提交。 */
   const allSelected = segments.every(
     (segment) =>
       Boolean(selections[segment.segment_id]),
   );
-  const canSubmit = allSelected && !submitting && stage !== 'submit' && !submitted;
+  const canSubmit = allSelected && !requerying && !submitting && !submitted;
 
   /** 选中车次：只写账本（值为 option_id，阶段恒为 select，无需额外状态跃迁） */
   const handlePick = useCallback((segmentId: string, optionId: string) => {
@@ -329,7 +328,7 @@ function TrainMultiSegment({
     if (dirty) void handleRequery(true);
   }, [currentSegment, filtersOpen, handleRequery, onRequery, requerying]);
 
-  /** 【下一步】：本步未选且**有候选**才返回（按钮已置灰）；空段可直接跳过；第 N 段之后进入预览页 */
+  /** 当前段选好后继续，最后一段之后进入预览。 */
   const handleNext = useCallback(() => {
     if (!currentSelection) return;
     if (isLastStep) {
@@ -348,30 +347,41 @@ function TrainMultiSegment({
     setStepIndex((prev) => Math.max(0, prev - 1));
   }, [isPreview]);
 
-  /** 【提交确认】：仅预览页可用，一次性抛出选中段（空段整条剔除，不带空 option_id 给后端） */
-  const handleSubmit = useCallback(() => {
+  /** 提交全部选择。遇到旧候选时只重置过期的段。 */
+  const handleSubmit = useCallback(async () => {
     if (!canSubmit) return;
-    setStage('submit');
-    onSubmit({
+    const result = await onSubmit({
       skill_name: TRAIN_MULTI_SEGMENT_SKILL,
-      // [MERGE] 空段（本次实时无候选）整条不进 segments：带空 option_id 会被后端
-      // 以 MISSING_OPTION_ID 拒绝；后端本身对空段不判"漏选"（有候选却没选才判 INCOMPLETE），
-      // 放行时以占位文案 + 估算费用计入
-      segments: segments
-        .filter(
-          (segment) =>
-            segment.train_list.length > 0 && Boolean(selections[segment.segment_id]),
-        )
-        .map((segment) => {
-          const picked = findTrain(segment, selections[segment.segment_id]);
-          return {
-            segment_id: segment.segment_id,
-            option_id: selections[segment.segment_id] ?? '',
-            trainNo: picked?.trainNo ?? '',
-            candidate_version: segment.candidate_version ?? 1,
-          };
-        }),
+      segments: segments.map((segment) => {
+        const picked = findTrain(segment, selections[segment.segment_id]);
+        return {
+          segment_id: segment.segment_id,
+          option_id: selections[segment.segment_id],
+          trainNo: picked?.trainNo ?? '',
+          candidate_version: segment.candidate_version ?? 1,
+        };
+      }),
     });
+    const updates = new Map(result?.updatedSegments?.map((segment) => [segment.segment_id, segment]));
+    const firstUpdated = segments.findIndex((segment) => updates.has(segment.segment_id));
+    if (firstUpdated < 0) return;
+
+    setSegments((prev) => prev.map((segment) => updates.get(segment.segment_id) ?? segment));
+    setSelections((prev) => {
+      const next = { ...prev };
+      for (const id of updates.keys()) delete next[id];
+      return next;
+    });
+    setCriteriaDrafts((prev) => {
+      const next = { ...prev };
+      for (const segment of updates.values()) {
+        if (segment.criteria) next[segment.segment_id] = segment.criteria;
+      }
+      return next;
+    });
+    setFilterError('');
+    setStepIndex(firstUpdated);
+    setStage('select');
   }, [canSubmit, onSubmit, segments, selections]);
 
   /** 预览页合计票价（仅汇总已返回的 price，不做任何重新查询） */
@@ -572,7 +582,7 @@ function TrainMultiSegment({
             disabled={!canSubmit}
             className="rounded-sm bg-accent px-6 py-2 text-sm font-semibold text-white transition-colors duration-200 hover:bg-accent-hover disabled:cursor-not-allowed disabled:bg-[#ccc]"
           >
-            {stage === 'submit' ? (
+            {submitted ? (
               <>
                 <i className="fa-solid fa-check mr-1.5" /> 已提交
               </>

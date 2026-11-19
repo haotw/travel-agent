@@ -8,7 +8,7 @@
 
 注意：全程不比较前一段的到站时间和后一段的发车时间，也不判断换乘时间够不够（用户明确这么要求的）
 """
-from typing import Any, Optional  # 类型提示
+from typing import Any, Awaitable, Callable, Optional  # 类型提示
 import re
 
 # 公共基座：缓存、取状态、算段号
@@ -144,27 +144,51 @@ def _has_real_station_options(payload: Optional[TrainMultiSegmentPayload]) -> bo
     return True
 
 
-async def ensure_train_requery_payload(conversation_id: str) -> Optional[TrainMultiSegmentPayload]:
+def _restore_train_payload(
+    conversation_id: str, legs: list[TrainLeg], saved: TrainMultiSegmentPayload | None,
+) -> TrainMultiSegmentPayload | None:
+    expected = [(leg.from_, leg.to, leg.travel_date) for leg in legs]
+    cached = get_cached_payload(conversation_id)
+    if cached and [(seg.from_, seg.to, seg.date) for seg in cached.segments] == expected:
+        return cached
+    if saved and [(seg.from_, seg.to, seg.date) for seg in saved.segments] == expected:
+        _PAYLOAD_CACHE.store(saved, conversation_id)
+        _SIG_CACHE.store(conversation_id, leg_signature(legs), saved, is_complete=_all_have_options)
+        return saved
+    _PAYLOAD_CACHE.discard(conversation_id)
+    return None
+
+
+async def ensure_train_requery_payload(
+    conversation_id: str, saved: TrainMultiSegmentPayload | None = None, *, state: dict | None = None,
+) -> Optional[TrainMultiSegmentPayload]:
     """为旧历史卡片恢复服务器候选缓存，并清除修复前的脏车站数据。
 
     卡片会随聊天消息持久化，但提交核对缓存只在进程内。后端重启后，用户展开旧卡片筛选区时
     缓存可能为空；修复前的进程缓存还可能带 type/text/id。此时从 LangGraph 当前交通状态
     重建真实车站和班次，让用户无需新建对话。
     """
-    cached = get_cached_payload(conversation_id)
-    if _has_real_station_options(cached):
-        return cached
-
-    _agent, _config, state = await get_agent_and_state(conversation_id)
+    if state is None:
+        _, _, state = await get_agent_and_state(conversation_id)
     if state.get("current_step") != "transport_planning":
-        return cached
+        return None
     legs = _legs_with_dates(state)
     if not legs:
+        return None
+    cached = _restore_train_payload(conversation_id, legs, saved)
+    if _has_real_station_options(cached):
         return cached
 
     app_logger.info("♻️ 高铁旧卡片车站数据缺失或已污染，按当前会话状态重新查询")
     rebuilt = await build_train_multi_segment_payload(legs, cache_key=conversation_id)
-    _PAYLOAD_CACHE.store(rebuilt, conversation_id)
+    if cached:
+        # 修复历史站点选项时保留各段既有的候选和版本。
+        for segment, fresh in zip(cached.segments, rebuilt.segments):
+            segment.from_station_options = fresh.from_station_options
+            segment.to_station_options = fresh.to_station_options
+        rebuilt = cached
+        _PAYLOAD_CACHE.store(rebuilt, conversation_id)
+    _SIG_CACHE.store(conversation_id, leg_signature(legs), rebuilt, is_complete=_all_have_options)
     return rebuilt
 
 
@@ -262,18 +286,20 @@ _LEG_UNAVAILABLE = "实时班次暂不可用（可现场购票/改期）"  # 查
 
 
 async def apply_train_selection(  # 处理高铁卡片的提交
-    conversation_id: str, payload: TrainSubmitPayload  # 会话 id 和用户提交的内容
+    conversation_id: str, payload: TrainSubmitPayload,
+    saved: TrainMultiSegmentPayload | None = None,
 ) -> TrainSubmitResult:  # 返回提交结果
     """前端提交卡片：检查提交的内容，记下每段选了哪一班，进入住宿步（不检查换乘时间）"""
+    agent, config, state = await get_agent_and_state(conversation_id)
+    legs = _legs_with_dates(state)
+    cached = _restore_train_payload(conversation_id, legs, saved)
     result = validate_train_submission(payload, cache_key=conversation_id)  # 先核对提交的内容
     if not result.ok:  # 不合法
         return result  # 直接返回错误
-    agent, config, state = await get_agent_and_state(conversation_id)  # 取 Agent 和状态
     done = step_guard(state, TrainSubmitResult, payload, "车次")     # 不在交通步：要么当成功返回，要么拒绝
-    if done:  # 已经提交过，或者步骤不对
+    if done and not done.ok:
         return done  # 直接返回
-    legs = _legs_with_dates(state)  # 取交通段
-    entries = chosen_entries(legs, get_cached_payload(conversation_id), payload,  # 把选择对回候选
+    entries = chosen_entries(legs, cached, payload,  # 把选择对回候选
                              lambda seg: seg.train_list, _fmt_option, _LEG_UNAVAILABLE)  # 取候选列表和格式化的函数
     ledger = fill_ledger(legs, entries)  # 整理成三份记录
     if not legs or len(ledger.selections) != len(legs):  # 有段没对上
@@ -283,6 +309,10 @@ async def apply_train_selection(  # 处理高铁卡片的提交
             msg=f"提交的车次未能覆盖全部行程段（应 {len(legs)} 段，匹配 {len(ledger.selections)} 段），"
                 f"请在卡片里重新选择后提交",  # 提示语接上一行
         )  # 返回写完了
+    if done:
+        if state.get("selected_transport") == "train" and state.get("leg_selections") == ledger.selections:
+            return done
+        return TrainSubmitResult(ok=False, code="STEP_MISMATCH", msg="交通已确认，请查看会话中的确认结果")
     await commit_legs(conversation_id, "train", ledger, (agent, config))  # 写进状态，进入住宿步
     app_logger.info(f"✅ 多段高铁已提交并落库：{len(legs)} 段，推进到住宿步")  # 记一条
     return TrainSubmitResult(  # 返回成功
@@ -293,17 +323,25 @@ async def apply_train_selection(  # 处理高铁卡片的提交
     )  # 返回写完了
 
 
-async def requery_train_segment(conversation_id: str, request: TrainRequeryRequest) -> TrainRequeryResult:
+async def requery_train_segment(
+    conversation_id: str, request: TrainRequeryRequest,
+    saved: TrainMultiSegmentPayload | None = None,
+    *, save_card: Callable[[TrainMultiSegmentPayload], Awaitable[None]] | None = None,
+) -> TrainRequeryResult:
     """段级重查入口：检查当前步骤，并把本次条件写进当前会话状态。"""
     agent, config, state = await get_agent_and_state(conversation_id)
     if state.get("current_step") != "transport_planning":
         return TrainRequeryResult(ok=False, code="STEP_MISMATCH", msg="当前已不在交通规划步骤，不能修改旧卡片")
+    await ensure_train_requery_payload(conversation_id, saved, state=state)
     result = await _requery_cached_segment(conversation_id, request.segment_id,
-                                           request.candidate_version, request.criteria)
+                                           request.candidate_version, request.criteria, save_card=save_card)
     if result.code in ("OK", "NO_MATCH", "NO_AVAILABLE_TICKET"):
         prefs = dict(state.get("leg_search_preferences") or {})
         prefs[request.segment_id] = request.criteria.model_dump()
-        await agent.aupdate_state(config, {"leg_search_preferences": prefs})
+        try:
+            await agent.aupdate_state(config, {"leg_search_preferences": prefs})
+        except Exception:
+            app_logger.exception("高铁候选已保存，但会话筛选偏好更新失败")
     return result
 
 __all__ = [  # 对外公开的名字

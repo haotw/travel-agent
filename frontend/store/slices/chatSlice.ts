@@ -38,7 +38,14 @@ import type {
 import type { PersistedChat } from '@/lib/persist';
 import { setPlanLoading, showToast, showPlan } from './uiSlice';
 import type { RootState, AppDispatch } from '../index';
-import type { TrainRequeryResult, TrainSearchCriteria } from '@/components/skills/train-multi-segment/types';
+import {
+  TRAIN_MULTI_SEGMENT_SKILL,
+  type SkillSubmitResult,
+  type TrainMultiSegmentSubmitPayload,
+  type TrainRequeryResult,
+  type TrainSearchCriteria,
+  type TrainSegment,
+} from '@/components/skills/train-multi-segment/types';
 
 // ==================== 状态类型 ====================
 
@@ -546,33 +553,53 @@ export const sendMessageThunk = createTypedAsyncThunk(
 export const submitTrainSkillThunk = createTypedAsyncThunk(
   'chat/submitSkill',
   async (
-    args: { skillName: string; payload: unknown },
+    args: { messageId: string; skillName: string; payload: unknown },
     { getState, dispatch },
-  ): Promise<{ ok: boolean; msg: string }> => {
+  ): Promise<SkillSubmitResult> => {
     const conversationId = getState().chat.currentConversationId;
     if (!conversationId) return { ok: false, msg: '会话不存在，请刷新后重试' };
     // [MERGE] 加发送锁：续跑期间输入框整体禁用（等待中还能输入、抢发新一轮都不合理）
     dispatch(setIsLoading(true));
+    let trainConfirmed = false;
+    let msgId: string | undefined;
     try {
       // [MERGE] 按 skill_name 路由到对应提交端点（高铁/住宿各自落库并续跑后续编排）
       const res = await submitSkillApi(args.skillName, conversationId, args.payload);
       if (!res.ok) {
         // 非流式错误（如 404 会话不存在 / 422 参数非法）：解析 {detail}/{msg} 后如实告知
-        let detail = '提交失败，请重试';
+        let msg = '提交失败，请重试';
+        let updatedSegments: TrainSegment[] | undefined;
         try {
-          const body = (await res.json()) as { detail?: string; msg?: string };
-          detail = body.detail || body.msg || detail;
+          const body = (await res.json()) as {
+            detail?: unknown;
+            msg?: string;
+            code?: string;
+            updated_segments?: TrainSegment[];
+          };
+          msg = body.msg || (typeof body.detail === 'string' ? body.detail : msg);
+          if (body.code === 'STALE_CANDIDATE') updatedSegments = body.updated_segments;
         } catch {
           /* 非 JSON 响应体 */
         }
-        return { ok: false, msg: detail };
+        return { ok: false, msg, updatedSegments };
       }
-      const msgId = genId('msg');
+      if (args.skillName === TRAIN_MULTI_SEGMENT_SKILL) {
+        // 高铁端点先确认车次才返回 HTTP 200。接下来的流用于生成住宿。
+        trainConfirmed = true;
+        const payload = args.payload as TrainMultiSegmentSubmitPayload;
+        const selections = Object.fromEntries(payload.segments.map((segment) =>
+          [segment.segment_id, segment.option_id]));
+        dispatch(markTrainCardSubmitted({ id: args.messageId, selections }));
+      }
+      msgId = genId('msg');
       dispatch(startStreaming(msgId));
       const acc = await consumeStream(res, msgId, dispatch);
-      return { ok: !acc.errorText, msg: acc.errorText };
+      return { ok: trainConfirmed || !acc.errorText, msg: acc.errorText };
     } catch (e) {
-      return { ok: false, msg: e instanceof Error ? e.message : '提交失败，请重试' };
+      const msg = trainConfirmed ? '车次已确认，后续住宿规划连接中断'
+        : e instanceof Error ? e.message : '提交失败，请重试';
+      if (msgId) dispatch(commitStreamMessage({ id: msgId, content: msg }));
+      return { ok: trainConfirmed, msg };
     } finally {
       dispatch(setIsLoading(false));
       dispatch(endStreaming()); // [MERGE] 兜底复位，防止异常路径把输入框锁死
@@ -647,6 +674,12 @@ const chatSlice = createSlice({
     },
     setMessages(state, action: PayloadAction<ChatMessage[]>) {
       state.messages = action.payload;
+    },
+    markTrainCardSubmitted(state, action: PayloadAction<{ id: string; selections: Record<string, string> }>) {
+      const frame = state.messages.find((msg) => msg.id === action.payload.id)?.skillUi;
+      if (frame?.skill_name === TRAIN_MULTI_SEGMENT_SKILL) {
+        frame.submitted = { selections: action.payload.selections };
+      }
     },
     clearMessages(state) {
       state.messages = [];
@@ -746,6 +779,7 @@ export const {
   setCurrentConversationId,
   markRequirementSubmitted,
   setMessages,
+  markTrainCardSubmitted,
   clearMessages,
   appendMessage,
   removeMessage,

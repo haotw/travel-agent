@@ -154,6 +154,7 @@ class TrainSubmitResult(BaseModel):  # 提交的结果
         )  # 字段说明写完了
     )  # Field 写完了
     msg: str = Field(description="面向 Agent 的中文说明")  # 给模型和前端看的说明
+    updated_segments: list[TrainSegment] = Field(default_factory=list)
     accepted: list[TrainSubmitSelection] = Field(  # 通过的内容
         default_factory=list, description="校验通过的选中项（原样回显）"  # 默认空列表
     )  # Field 写完了

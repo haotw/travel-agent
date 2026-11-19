@@ -1,4 +1,10 @@
 """IP-002：段级高铁重查、车站归属与候选版本测试。"""
+import json
+from copy import deepcopy
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
 import pytest
 
 from app.capabilities.train_multi_segment import train_agent_tool as tool
@@ -193,3 +199,96 @@ async def test_legacy_dirty_station_cache_is_rebuilt_from_current_conversation(m
     assert payload is not None
     assert [(x.name, x.code) for x in payload.segments[0].from_station_options] == [("北京南", "VNP")]
     assert tool.get_cached_payload(key) is payload
+
+
+@pytest.mark.asyncio
+async def test_requery_history_and_stale_submit_recover_before_confirming_trains(monkeypatch):
+    from app.api.v1 import skills
+    from app.core.events import ROLE_ERROR, make_event
+    from app.models.message import Message
+
+    conversation_id = uuid4()
+    key = str(conversation_id)
+    first = segment("s1")
+    second = segment("s2").model_copy(update={"from_": "上海", "to": "杭州"})
+    third = segment("s3").model_copy(update={"from_": "杭州", "to": "北京"})
+    initial = TrainMultiSegmentPayload(segments=[first, second, third])
+    old_card = initial.model_dump(mode="json", by_alias=True)
+    message = Message(conversation_id=conversation_id, role="assistant", content="高铁候选", extra_info={
+        "skill_ui": {"skill_name": initial.skill_name, "data": old_card},
+    })
+    persisted = deepcopy(message.extra_info)
+
+    async def commit():
+        persisted.update(deepcopy(message.extra_info))
+
+    db = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(scalar_one_or_none=lambda: message)),
+        commit=commit,
+    )
+    state = {"current_step": "transport_planning"}
+    agent = SimpleNamespace(aupdate_state=AsyncMock(side_effect=lambda _config, values: state.update(values)))
+    monkeypatch.setattr(skills, "get_owned_conversation", AsyncMock(return_value=SimpleNamespace(id=conversation_id)))
+    monkeypatch.setattr(flow, "get_agent_and_state", AsyncMock(return_value=(agent, {}, state)))
+    monkeypatch.setattr(flow, "_legs_with_dates", lambda _: [
+        TrainLeg(from_=seg.from_, to=seg.to, travel_date=seg.date) for seg in initial.segments
+    ])
+
+    async def run_chat_turn(*args, **kwargs):
+        async def lodging_stream():
+            yield make_event(ROLE_ERROR, "住宿查询失败")
+        return lodging_stream()
+
+    monkeypatch.setattr(skills, "run_chat_turn", run_chat_turn)
+    tool._PAYLOAD_CACHE.store(initial, key)
+    for segment_id in ("s1", "s2"):
+        result = await skills.requery_train_multi_segment(skills.TrainRequeryHttpRequest(
+            conversation_id=key, segment_id=segment_id, candidate_version=1,
+            criteria=TrainSearchCriteria(departure_time_start="09:00"),
+        ), user=SimpleNamespace(id=uuid4()), db=db)
+        assert result.ok and result.segment.candidate_version == 2
+
+    latest = persisted["skill_ui"]["data"]
+    assert [seg["candidate_version"] for seg in latest["segments"]] == [2, 2, 1]
+    assert latest["segments"][2] == old_card["segments"][2]
+    assert latest["segments"][0]["train_list"][0]["startTime"] == "09:30"
+    def request(card):
+        return skills.TrainSubmitRequest(conversation_id=key, payload=TrainSubmitPayload(segments=[
+            TrainSubmitSelection(segment_id=seg["segment_id"], candidate_version=seg["candidate_version"],
+                                 option_id=seg["train_list"][0]["option_id"])
+            for seg in card["segments"]
+        ]))
+
+    user = SimpleNamespace(id=uuid4())
+    # 修复前已经有的候选可能只存在进程内，历史仍保留初始卡片。
+    message.extra_info = {"skill_ui": {"skill_name": initial.skill_name, "data": old_card}}
+    await commit()
+    stale = await skills.submit_train_multi_segment(request(old_card), user=user, db=db)
+    assert stale.status_code == 409
+    assert json.loads(stale.body)["updated_segments"] == latest["segments"][:2]
+    assert persisted["skill_ui"]["data"] == latest
+    assert state["current_step"] == "transport_planning"
+    assert "submitted" not in persisted["skill_ui"]
+
+    tool._PAYLOAD_CACHE.discard(key)
+    accepted = await skills.submit_train_multi_segment(request(latest), user=user, db=db)
+    assert accepted.status_code == 200
+    assert state["current_step"] == "accommodation_planning"
+    assert persisted["skill_ui"]["submitted"]["selections"]["s3"] == third.train_list[0].option_id
+    frames = "".join([event async for event in accepted.body_iterator])
+    assert "已确认您选择的车次" in frames and "住宿查询失败" in frames
+    assert state["current_step"] == "accommodation_planning"
+
+
+@pytest.mark.asyncio
+async def test_requery_does_not_publish_candidates_if_history_save_fails():
+    key = "train-history-save-failure"
+    initial = segment()
+    tool._PAYLOAD_CACHE.store(TrainMultiSegmentPayload(segments=[initial]), key)
+    save_card = AsyncMock(side_effect=RuntimeError("write failed"))
+
+    with pytest.raises(RuntimeError, match="write failed"):
+        await requery_train_segment(key, "s1", 1, TrainSearchCriteria(departure_time_start="09:00"),
+                                    save_card=save_card)
+
+    assert tool.get_cached_payload(key).segments == [initial]

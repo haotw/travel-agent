@@ -15,17 +15,19 @@
 前端用原来的那套处理就能显示住宿、行程这些后续内容
 """
 from fastapi import APIRouter, Depends, HTTPException, status  # 路由、依赖注入、抛错、状态码常量
-from fastapi.responses import StreamingResponse  # 提交接口也用 SSE 接着推
-from pydantic import BaseModel, Field  # 请求体的结构
+from fastapi.responses import JSONResponse, StreamingResponse  # 提交成功后用 SSE 接着推
+from pydantic import BaseModel, Field, ValidationError  # 请求体的结构
 from sqlalchemy.ext.asyncio import AsyncSession  # 数据库会话的类型
 
 from app.api.dependencies import get_current_user  # 鉴权依赖
 from app.api.v1.messages import _SSE_HEADERS, _sse  # SSE 帧的格式和响应头，和发消息的接口用同一套
 from app.core.events import ROLE_ASSISTANT, ROLE_DONE, ROLE_ERROR, make_event  # 造事件帧
 from app.models.base import get_db  # 借数据库会话
+from app.models.message import Message
 from app.models.user import User  # 用户表
 from app.services.chat_contract_service import (  # 记下卡片已经提交了
     conversation_lock,  # 取会话锁，改状态前要拿
+    get_latest_skill_ui_message,
     mark_skill_ui_submitted,  # 记下卡片已提交
     run_chat_turn,  # 接着跑下一轮
 )  # 导入写完了
@@ -48,13 +50,11 @@ from app.capabilities.hotel_multi_segment.hotel_skill_schema import (  # 住宿�
     HotelMultiSegmentSubmitPayload,  # 提交的内容
     HotelMultiSegmentSubmitResult,  # 提交的结果
 )  # 导入写完了
-from app.capabilities.train_multi_segment.train_flow import (
-    apply_train_selection,
-    ensure_train_requery_payload,
-    requery_train_segment,
-)
+from app.capabilities.train_multi_segment.train_agent_tool import get_cached_payload
+from app.capabilities.train_multi_segment.train_flow import apply_train_selection, requery_train_segment
 from app.capabilities.train_multi_segment.train_skill_schema import (  # 高铁卡片的结构
     TRAIN_MULTI_SEGMENT_SKILL,  # 卡片名字
+    TrainMultiSegmentPayload,
     TrainSubmitPayload,  # 提交的内容
     TrainSubmitResult,  # 提交的结果
     TrainRequeryRequest,
@@ -146,6 +146,32 @@ def _confirmed_content(label: str, texts: list[str]) -> str:  # 提交成功后�
     items = "\n".join(f"{index}. {text}" for index, text in enumerate(texts, 1))  # 每条一行，带序号
     return f"✅ 已确认您选择的{label}：\n{items}\n"  # 拼好返回
 
+
+def _saved_train_card(message: Message | None) -> TrainMultiSegmentPayload | None:
+    if message is None:
+        return None
+    try:
+        return TrainMultiSegmentPayload.model_validate(message.extra_info["skill_ui"]["data"])
+    except (KeyError, TypeError, ValidationError):
+        return None
+
+
+async def _save_train_card(
+    db: AsyncSession, message: Message | None, saved: TrainMultiSegmentPayload | None,
+    payload: TrainMultiSegmentPayload,
+) -> None:
+    expected = [(s.segment_id, s.from_, s.to, s.date) for s in payload.segments]
+    if message is None or saved is None or expected != [
+        (s.segment_id, s.from_, s.to, s.date) for s in saved.segments
+    ]:
+        raise HTTPException(status_code=409, detail="当前行程已变化，请使用最新高铁卡片")
+    extra = message.extra_info
+    data = payload.model_dump(mode="json", by_alias=True)
+    frame = {**extra["skill_ui"], "data": data}
+    if frame != extra["skill_ui"]:
+        message.extra_info = {**extra, "skill_ui": frame}
+        await db.commit()
+
 @router.post("/train_multi_segment/submit")  # 高铁卡片的提交接口
 async def submit_train_multi_segment(  # 提交高铁选择
         req: TrainSubmitRequest,  # 请求体，FastAPI 自动校验
@@ -157,18 +183,22 @@ async def submit_train_multi_segment(  # 提交高铁选择
     if not conv:  # 查不到
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="会话不存在")  # 一律回 404
 
-    async def event_generator():  # 生成器：提交和续跑的帧都从这里推出去
-        # 1. 检查提交的内容，记下选了什么，状态机往前走
-        async with conversation_lock(req.conversation_id):   # 等这个会话正在跑的那一轮跑完，再改状态
-            result = await apply_train_selection(req.conversation_id, req.payload)  # 核对并写状态，要在锁里做
-        if not result.ok:  # 提交不合法
-            # 提交的内容不对：在流里说一声（前端显示成一条回复，卡片还开着，用户可以重选）
-            yield _sse(make_event(ROLE_ERROR, result.msg))
-            yield _sse(make_event(ROLE_DONE, "finish", code=400))  # 推结束帧，状态码 400
-            return  # 到这就结束
-        # 2. 记下卡片已经提交了（切走再回来还是已提交的样子）
+    async with conversation_lock(req.conversation_id):
+        message = await get_latest_skill_ui_message(db, conv.id, TRAIN_MULTI_SEGMENT_SKILL)
+        saved = _saved_train_card(message)
+        result = await apply_train_selection(req.conversation_id, req.payload, saved)
+        if not result.ok:
+            if result.code == "STALE_CANDIDATE":
+                current = get_cached_payload(req.conversation_id)
+                if message is not None and saved is not None and current is not None:
+                    await _save_train_card(db, message, saved, current)
+                return JSONResponse(status_code=409, content=result.model_dump(mode="json", by_alias=True))
+            return JSONResponse(status_code=400, content=result.model_dump(mode="json", by_alias=True))
         await mark_skill_ui_submitted(db, conv.id, TRAIN_MULTI_SEGMENT_SKILL, req.payload)
-        app_logger.info(f"🚄 卡片提交成功，SSE 续跑后续步骤：已确认 {len(result.texts)} 段")  # 记一条
+
+    async def event_generator():
+        # HTTP 200 表示车次已写入状态。后续 SSE 负责住宿规划。
+        app_logger.info(f"🚄 卡片提交成功，SSE 续跑后续步骤：已确认 {len(result.texts)} 段")
         # 3. 先在对话里把用户选的车次列出来，用户能看到自己选了什么
         yield _sse(make_event(ROLE_ASSISTANT, _confirmed_content("车次（按行程段顺序）", result.texts)))
         # 4. 接着跑下一步：拼一句"用户消息"，加上下面三个参数，走和普通发消息一样的流程
@@ -199,10 +229,18 @@ async def requery_train_multi_segment(
     request = TrainRequeryRequest(segment_id=req.segment_id, candidate_version=req.candidate_version,
                                   criteria=req.criteria)
     async with conversation_lock(req.conversation_id):
-        # 历史卡片存在于数据库，但进程内候选缓存会在重启后消失；旧版本还可能保存了
-        # type/text/id 伪站名。先按当前 LangGraph 交通状态恢复真实候选，再做段级筛选。
-        await ensure_train_requery_payload(req.conversation_id)
-        return await requery_train_segment(req.conversation_id, request)
+        message = await get_latest_skill_ui_message(db, conv.id, TRAIN_MULTI_SEGMENT_SKILL)
+        saved = _saved_train_card(message)
+
+        async def save_card(payload: TrainMultiSegmentPayload) -> None:
+            await _save_train_card(db, message, saved, payload)
+
+        result = await requery_train_segment(req.conversation_id, request, saved, save_card=save_card)
+        if result.code == "STALE_CANDIDATE":
+            current = get_cached_payload(req.conversation_id)
+            if message is not None and saved is not None and current is not None:
+                await save_card(current)
+        return result
 
 
 @router.post("/hotel_multi_segment/submit")  # 住宿卡片的提交接口
