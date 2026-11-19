@@ -2,10 +2,11 @@
 import pytest
 
 from app.capabilities.train_multi_segment import train_agent_tool as tool
+from app.capabilities.train_multi_segment import train_flow as flow
 from app.capabilities.train_multi_segment.train_agent_tool import requery_train_segment, validate_train_submission
-from app.capabilities.train_multi_segment.train_flow import _filter_for_criteria
+from app.capabilities.train_multi_segment.train_flow import _filter_for_criteria, ensure_train_requery_payload
 from app.capabilities.train_multi_segment.train_skill_schema import (
-    StationOption, TrainMultiSegmentPayload, TrainOption, TrainSearchCriteria, TrainSegment,
+    StationOption, TrainLeg, TrainMultiSegmentPayload, TrainOption, TrainSearchCriteria, TrainSegment,
     TrainSubmitPayload, TrainSubmitSelection,
 )
 
@@ -164,3 +165,31 @@ def test_station_parser_accepts_city_keyed_nested_records():
                  {"station_name": "北京南", "station_code": "VNP"}]
     })
     assert [(x.name, x.code) for x in parsed] == [("北京", "BJP"), ("北京南", "VNP")]
+
+
+@pytest.mark.asyncio
+async def test_legacy_dirty_station_cache_is_rebuilt_from_current_conversation(monkeypatch):
+    key = "ip002-legacy-stations"
+    dirty = segment()
+    dirty.from_station_options = [StationOption(name="type", code="TEXT")]
+    dirty.to_station_options = [StationOption(name="id", code="META")]
+    tool._PAYLOAD_CACHE.store(TrainMultiSegmentPayload(segments=[dirty]), key)
+
+    async def fake_state(_conversation_id):
+        return None, {}, {"current_step": "transport_planning"}
+
+    rebuilt = segment()
+
+    async def fake_build(_legs, cache_key=None):
+        assert cache_key == key
+        return TrainMultiSegmentPayload(segments=[rebuilt])
+
+    monkeypatch.setattr(flow, "get_agent_and_state", fake_state)
+    monkeypatch.setattr(flow, "_legs_with_dates",
+                        lambda _state: [TrainLeg(from_="北京", to="上海", travel_date="2026-11-27")])
+    monkeypatch.setattr(flow, "build_train_multi_segment_payload", fake_build)
+
+    payload = await ensure_train_requery_payload(key)
+    assert payload is not None
+    assert [(x.name, x.code) for x in payload.segments[0].from_station_options] == [("北京南", "VNP")]
+    assert tool.get_cached_payload(key) is payload

@@ -26,6 +26,7 @@ import {
   type TrainMultiSegmentSubmitPayload,
   type TrainOption,
   type TrainSegment,
+  type StationOption,
   type TrainSearchCriteria,
   type TrainRequeryResult,
   type TrainSelectionMap,
@@ -59,6 +60,18 @@ function findTrain(segment: TrainSegment, optionId?: string): TrainOption | unde
 function stationLabel(name: string): string {
   const normalized = name.trim();
   return normalized.endsWith('站') ? normalized : normalized + '站';
+}
+
+const INVALID_STATION_NAMES = new Set(['type', 'text', 'id', 'content', 'role', 'mimetype', 'mime_type']);
+
+/** 历史卡片可能保存过 MCP 协议字段；任何脏选项都不能进入下拉框。 */
+function realStationOptions(options?: StationOption[]): StationOption[] {
+  return (options ?? []).filter((station) => {
+    const name = station.name.trim().toLowerCase();
+    return Boolean(name) &&
+      !INVALID_STATION_NAMES.has(name) &&
+      /^[A-Z0-9]{2,10}$/i.test(station.code.trim());
+  });
 }
 
 // ==================== 子组件：进度条 ====================
@@ -301,6 +314,21 @@ function TrainMultiSegment({
     }
   }, [criteriaDrafts, currentSegment, onRequery, requerying]);
 
+  const handleToggleFilters = useCallback(() => {
+    if (!currentSegment) return;
+    const segmentId = currentSegment.segment_id;
+    const opening = !filtersOpen[segmentId];
+    setFiltersOpen((prev) => ({ ...prev, [segmentId]: opening }));
+    if (!opening || !onRequery || requerying) return;
+
+    const rawFrom = currentSegment.from_station_options ?? [];
+    const rawTo = currentSegment.to_station_options ?? [];
+    const dirty = realStationOptions(rawFrom).length !== rawFrom.length ||
+      realStationOptions(rawTo).length !== rawTo.length ||
+      rawFrom.length === 0 || rawTo.length === 0;
+    if (dirty) void handleRequery(true);
+  }, [currentSegment, filtersOpen, handleRequery, onRequery, requerying]);
+
   /** 【下一步】：本步未选且**有候选**才返回（按钮已置灰）；空段可直接跳过；第 N 段之后进入预览页 */
   const handleNext = useCallback(() => {
     if (!currentSelection) return;
@@ -414,7 +442,7 @@ function TrainMultiSegment({
           {onRequery && (
             <div className="mt-4 rounded-md border border-black/10 bg-white/60 p-4">
               <button type="button"
-                onClick={() => setFiltersOpen((prev) => ({ ...prev, [currentSegment.segment_id]: !prev[currentSegment.segment_id] }))}
+                onClick={handleToggleFilters}
                 className="flex w-full items-center justify-between text-sm font-semibold text-text-serif">
                 <span>没有合适的车次？调整查询条件</span>
                 <i className={`fa-solid fa-chevron-${filtersOpen[currentSegment.segment_id] ? 'up' : 'down'} text-xs`} />
@@ -427,7 +455,7 @@ function TrainMultiSegment({
                       onChange={(event) => updateCriteria(currentSegment.segment_id, { from_station_code: event.target.value || null })}
                       className="mt-1 w-full rounded-sm border border-black/15 bg-white px-3 py-2 text-sm text-text-main">
                       <option value="">系统推荐（{currentSegment.from}）</option>
-                      {(currentSegment.from_station_options ?? []).map((station) =>
+                      {realStationOptions(currentSegment.from_station_options).map((station) =>
                         <option key={station.code} value={station.code}>{stationLabel(station.name)}</option>)}
                     </select>
                   </label>
@@ -436,7 +464,7 @@ function TrainMultiSegment({
                       onChange={(event) => updateCriteria(currentSegment.segment_id, { to_station_code: event.target.value || null })}
                       className="mt-1 w-full rounded-sm border border-black/15 bg-white px-3 py-2 text-sm text-text-main">
                       <option value="">系统推荐（{currentSegment.to}）</option>
-                      {(currentSegment.to_station_options ?? []).map((station) =>
+                      {realStationOptions(currentSegment.to_station_options).map((station) =>
                         <option key={station.code} value={station.code}>{stationLabel(station.name)}</option>)}
                     </select>
                   </label>

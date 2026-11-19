@@ -48,7 +48,11 @@ from app.capabilities.hotel_multi_segment.hotel_skill_schema import (  # 住宿�
     HotelMultiSegmentSubmitPayload,  # 提交的内容
     HotelMultiSegmentSubmitResult,  # 提交的结果
 )  # 导入写完了
-from app.capabilities.train_multi_segment.train_flow import apply_train_selection, requery_train_segment
+from app.capabilities.train_multi_segment.train_flow import (
+    apply_train_selection,
+    ensure_train_requery_payload,
+    requery_train_segment,
+)
 from app.capabilities.train_multi_segment.train_skill_schema import (  # 高铁卡片的结构
     TRAIN_MULTI_SEGMENT_SKILL,  # 卡片名字
     TrainSubmitPayload,  # 提交的内容
@@ -195,6 +199,9 @@ async def requery_train_multi_segment(
     request = TrainRequeryRequest(segment_id=req.segment_id, candidate_version=req.candidate_version,
                                   criteria=req.criteria)
     async with conversation_lock(req.conversation_id):
+        # 历史卡片存在于数据库，但进程内候选缓存会在重启后消失；旧版本还可能保存了
+        # type/text/id 伪站名。先按当前 LangGraph 交通状态恢复真实候选，再做段级筛选。
+        await ensure_train_requery_payload(req.conversation_id)
         return await requery_train_segment(req.conversation_id, request)
 
 

@@ -127,6 +127,47 @@ async def _payload_for(conversation_id: str, legs: list[TrainLeg]) -> TrainMulti
     )  # 调用写完了
 
 
+_INVALID_STATION_NAMES = {"type", "text", "id", "content", "role", "mimetype", "mime_type"}
+
+
+def _has_real_station_options(payload: Optional[TrainMultiSegmentPayload]) -> bool:
+    """旧卡片曾把 MCP 的 type/text/id 当站名；这种缓存必须作废并重新查。"""
+    if not payload or not payload.segments:
+        return False
+    for segment in payload.segments:
+        for options in (segment.from_station_options, segment.to_station_options):
+            if not options:
+                return False
+            if any(not item.name.strip() or item.name.strip().lower() in _INVALID_STATION_NAMES
+                   for item in options):
+                return False
+    return True
+
+
+async def ensure_train_requery_payload(conversation_id: str) -> Optional[TrainMultiSegmentPayload]:
+    """为旧历史卡片恢复服务器候选缓存，并清除修复前的脏车站数据。
+
+    卡片会随聊天消息持久化，但提交核对缓存只在进程内。后端重启后，用户展开旧卡片筛选区时
+    缓存可能为空；修复前的进程缓存还可能带 type/text/id。此时从 LangGraph 当前交通状态
+    重建真实车站和班次，让用户无需新建对话。
+    """
+    cached = get_cached_payload(conversation_id)
+    if _has_real_station_options(cached):
+        return cached
+
+    _agent, _config, state = await get_agent_and_state(conversation_id)
+    if state.get("current_step") != "transport_planning":
+        return cached
+    legs = _legs_with_dates(state)
+    if not legs:
+        return cached
+
+    app_logger.info("♻️ 高铁旧卡片车站数据缺失或已污染，按当前会话状态重新查询")
+    rebuilt = await build_train_multi_segment_payload(legs, cache_key=conversation_id)
+    _PAYLOAD_CACHE.store(rebuilt, conversation_id)
+    return rebuilt
+
+
 def _pick_best(options: list[Any], role: str = "out", seed: int = 0) -> Optional[Any]:  # 代码代选一个车次
     """自动模式挑一趟：在买得到票的车里，按综合分（历时 + 票价/10）加出发时段挑（见 base/selection.py）
 
@@ -271,6 +312,7 @@ __all__ = [  # 对外公开的名字
     "emit_train_skill_ui",  # 推卡片
     "auto_select_train_legs",  # 代选
     "apply_train_selection",  # 处理提交
+    "ensure_train_requery_payload",  # 恢复旧卡片的真实站点与候选缓存
     "build_lead_text",  # 卡片上面那句话
     "requery_train_segment",
 ]  # 列表写完了
