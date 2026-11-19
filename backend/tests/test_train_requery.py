@@ -119,3 +119,48 @@ def test_real_station_tool_result_parser_keeps_name_and_code():
     parsed = tool._parse_station_options('[{"station_name":"北京南","station_code":"VNP"},'
                                          '{"station_name":"北京西","station_code":"BXP"}]')
     assert [(x.name, x.code) for x in parsed] == [("北京南", "VNP"), ("北京西", "BXP")]
+
+
+def test_station_parser_unwraps_mcp_text_content_instead_of_showing_metadata_keys():
+    raw = {
+        "content": [{
+            "type": "text",
+            "text": '[{"station_name":"北京","station_code":"BJP"},'
+                    '{"station_name":"北京南","station_code":"VNP"}]',
+            "id": "station-result-1",
+        }]
+    }
+    parsed = tool._parse_station_options(raw)
+    assert [(x.name, x.code) for x in parsed] == [("北京", "BJP"), ("北京南", "VNP")]
+    assert not {"type", "text", "id"} & {x.name for x in parsed}
+
+
+def test_station_parser_accepts_mcp_content_objects_and_rejects_metadata_only_blocks():
+    class ContentBlock:
+        def __init__(self, text: str):
+            self.type = "text"
+            self.text = text
+            self.id = "block-id"
+
+    class ToolResult:
+        def __init__(self, content):
+            self.content = content
+
+    parsed = tool._parse_station_options(ToolResult([
+        ContentBlock('[{"name":"上海虹桥","code":"AOH"}]'),
+        {"type": "text", "text": "not station json", "id": "metadata-only"},
+    ]))
+    assert [(x.name, x.code) for x in parsed] == [("上海虹桥", "AOH")]
+
+
+def test_station_parser_still_accepts_name_to_code_mapping():
+    parsed = tool._parse_station_options({"北京南": "VNP", "北京西": "BXP"})
+    assert [(x.name, x.code) for x in parsed] == [("北京南", "VNP"), ("北京西", "BXP")]
+
+
+def test_station_parser_accepts_city_keyed_nested_records():
+    parsed = tool._parse_station_options({
+        "北京": [{"station_name": "北京", "station_code": "BJP"},
+                 {"station_name": "北京南", "station_code": "VNP"}]
+    })
+    assert [(x.name, x.code) for x in parsed] == [("北京", "BJP"), ("北京南", "VNP")]

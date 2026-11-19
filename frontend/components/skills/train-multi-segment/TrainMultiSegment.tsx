@@ -55,6 +55,12 @@ function findTrain(segment: TrainSegment, optionId?: string): TrainOption | unde
   return segment.train_list.find((item) => item.option_id === optionId);
 }
 
+/** 12306 官方名称通常不带“站”；仅补展示后缀，查询和提交始终使用 station.code。 */
+function stationLabel(name: string): string {
+  const normalized = name.trim();
+  return normalized.endsWith('站') ? normalized : normalized + '站';
+}
+
 // ==================== 子组件：进度条 ====================
 
 /** 进度条节点：按 segments 动态生成 N 个段节点 + 1 个预览节点（总步数 = N+1） */
@@ -421,7 +427,8 @@ function TrainMultiSegment({
                       onChange={(event) => updateCriteria(currentSegment.segment_id, { from_station_code: event.target.value || null })}
                       className="mt-1 w-full rounded-sm border border-black/15 bg-white px-3 py-2 text-sm text-text-main">
                       <option value="">系统推荐（{currentSegment.from}）</option>
-                      {(currentSegment.from_station_options ?? []).map((station) => <option key={station.code} value={station.code}>{station.name}</option>)}
+                      {(currentSegment.from_station_options ?? []).map((station) =>
+                        <option key={station.code} value={station.code}>{stationLabel(station.name)}</option>)}
                     </select>
                   </label>
                   <label className="text-xs text-text-light">到达站
@@ -429,7 +436,8 @@ function TrainMultiSegment({
                       onChange={(event) => updateCriteria(currentSegment.segment_id, { to_station_code: event.target.value || null })}
                       className="mt-1 w-full rounded-sm border border-black/15 bg-white px-3 py-2 text-sm text-text-main">
                       <option value="">系统推荐（{currentSegment.to}）</option>
-                      {(currentSegment.to_station_options ?? []).map((station) => <option key={station.code} value={station.code}>{station.name}</option>)}
+                      {(currentSegment.to_station_options ?? []).map((station) =>
+                        <option key={station.code} value={station.code}>{stationLabel(station.name)}</option>)}
                     </select>
                   </label>
                   <label className="text-xs text-text-light">最早出发

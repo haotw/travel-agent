@@ -38,6 +38,13 @@ _SEAT_PRIORITY = ("二等座", "硬座", "一等座", "硬卧", "软卧", "无�
 _QUERY_TOOL: Optional[BaseTool] = None
 _STATION_TOOL: Optional[BaseTool] = None
 _STATION_CACHE: dict[str, list[StationOption]] = {}
+_STATION_NAME_KEYS = ("station_name", "stationName", "station", "name")
+_STATION_CODE_KEYS = ("station_code", "stationCode", "station_telecode", "telecode", "code")
+_MCP_CONTAINER_KEYS = ("content", "structuredContent", "structured_content", "data", "stations", "result")
+_MCP_METADATA_KEYS = {
+    "type", "text", "id", "content", "role", "mimeType", "mime_type",
+    "structuredContent", "structured_content",
+}
 
 # 最近一次发给前端的候选：提交时就拿它来核对（前端显示的就是这一份）
 # 按 cache_key 分开存（交通步传会话 id），几个会话同时用也不会互相覆盖。
@@ -94,29 +101,106 @@ async def _resolve_station_tool() -> Optional[BaseTool]:
 
 
 def _parse_station_options(raw: Any) -> list[StationOption]:
-    """兼容 MCP 的 dict/list、JSON 文本和普通文本结果。"""
-    if hasattr(raw, "content"):
-        raw = raw.content
-    if isinstance(raw, str):
-        try:
-            raw = json.loads(raw)
-        except json.JSONDecodeError:
-            pairs = re.findall(r"(?:station_name|name|车站)[\"'：:\s]+([^,，}\]\n]+).*?"
-                               r"(?:station_code|code)[\"'：:\s]+([A-Z0-9]+)", raw, re.I)
-            return [StationOption(name=a.strip(' \"\''), code=b.strip()) for a, b in pairs]
-    if isinstance(raw, dict):
-        if (raw.get("station_name") or raw.get("name")) and (raw.get("station_code") or raw.get("code")):
-            return [StationOption(name=str(raw.get("station_name") or raw.get("name")),
-                                  code=str(raw.get("station_code") or raw.get("code")))]
-        if raw and all(isinstance(k, str) and isinstance(v, str) for k, v in raw.items()):
-            return [StationOption(name=k, code=v) for k, v in raw.items()]
-        values = raw.get("data") or raw.get("stations") or raw.get("result") or list(raw.values())
-        raw = values if isinstance(values, list) else [values]
+    """把 MCP 各种包络统一解析成真实车站，绝不把 type/text/id 当成站名。
+
+    langchain MCP 工具常返回 content=[{type: "text", text: "...", id: "..."}]；
+    text 里才是车站 JSON。旧实现看到这个全字符串 dict 后把字典键当成车站名，
+    前端下拉框因此出现 type、text、id。这里先解包内容块，再识别车站记录。
+    """
     out: list[StationOption] = []
-    for item in raw if isinstance(raw, list) else []:
-        for station in _parse_station_options(item):
-            if station.code and station.code not in {x.code for x in out}:
-                out.append(station)
+    seen_codes: set[str] = set()
+    metadata_names = {item.lower() for item in _MCP_METADATA_KEYS}
+
+    def add(name: Any, code: Any) -> None:
+        station_name = str(name or "").strip()
+        station_code = str(code or "").strip().upper()
+        if not station_name or not station_code:
+            return
+        if station_name.lower() in metadata_names:
+            return
+        # 12306 telecode 通常是 3 位大写字母；保留数字兼容扩展编码，但拒绝整段 JSON/自然语言。
+        if not re.fullmatch(r"[A-Z0-9]{2,10}", station_code):
+            return
+        if station_code in seen_codes:
+            return
+        seen_codes.add(station_code)
+        out.append(StationOption(name=station_name, code=station_code))
+
+    def visit(value: Any) -> None:
+        if value is None:
+            return
+
+        # Pydantic/MCP 内容对象优先转成普通结构；部分 ToolResult 只有 content 属性。
+        if hasattr(value, "model_dump") and callable(value.model_dump):
+            visit(value.model_dump())
+            return
+        if not isinstance(value, (str, bytes, dict, list, tuple)) and hasattr(value, "content"):
+            visit(value.content)
+            return
+        if not isinstance(value, (str, bytes, dict, list, tuple)) and hasattr(value, "text"):
+            visit(value.text)
+            return
+
+        if isinstance(value, bytes):
+            value = value.decode("utf-8", errors="ignore")
+        if isinstance(value, str):
+            text = value.strip()
+            if not text:
+                return
+            try:
+                visit(json.loads(text))
+                return
+            except json.JSONDecodeError:
+                pairs = re.findall(
+                    r"(?:station_name|stationName|station|name|车站名称|车站)"
+                    r"[\"'：:\s]+([^,，}\]\n]+).*?"
+                    r"(?:station_code|stationCode|station_telecode|telecode|code)"
+                    r"[\"'：:\s]+([A-Z0-9]+)",
+                    text,
+                    re.I,
+                )
+                for name, code in pairs:
+                    add(name.strip(' \"\''), code)
+                return
+
+        if isinstance(value, (list, tuple)):
+            for item in value:
+                visit(item)
+            return
+
+        if not isinstance(value, dict):
+            return
+
+        name = next((value.get(key) for key in _STATION_NAME_KEYS if value.get(key)), None)
+        code = next((value.get(key) for key in _STATION_CODE_KEYS if value.get(key)), None)
+        if name is not None and code is not None:
+            add(name, code)
+            return
+
+        # MCP TextContent：真正的结果位于 text 中，type/id 只是协议元数据。
+        if isinstance(value.get("text"), str):
+            visit(value["text"])
+            return
+
+        found_container = False
+        for key in _MCP_CONTAINER_KEYS:
+            if key in value:
+                found_container = True
+                visit(value[key])
+        if found_container:
+            return
+
+        # 兼容 {"北京南": "VNP", "北京西": "BXP"} 这种简写，同时过滤协议元数据。
+        for item_name, item_code in value.items():
+            if item_name in _MCP_METADATA_KEYS:
+                continue
+            if isinstance(item_code, str):
+                add(item_name, item_code)
+            else:
+                # 某些服务以城市名作为外层键：{"北京": [{station_name: ..., station_code: ...}]}。
+                visit(item_code)
+
+    visit(raw)
     return out
 
 
