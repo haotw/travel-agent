@@ -126,7 +126,37 @@ def plan_to_text(plan_data: dict) -> str:  # 把清单转成文字，给裁判�
 
 
 # 跑一次在线质检：只告警，不拦截
-async def run_quality_check(plan_data: dict, threshold: float = 0.5, confirmed: str = "") -> None:
+def spatiotemporal_issues(structure: list[dict] | None) -> list[str]:
+    """使用行程纠偏阶段保存的同一份 transport_windows 做确定性复核。"""
+    from app.tools.itinerary_tools import _SLOT_KEYS, _activity_conflicts
+    issues: list[str] = []
+    segment_counts: dict[str, int] = {}
+    for day in structure or []:
+        if not isinstance(day, dict):
+            continue
+        windows = list(day.get("transport_windows") or [])
+        states = day.get("slot_states") or {}
+        for index, key in enumerate(_SLOT_KEYS):
+            for activity in day.get(key) or []:
+                if not isinstance(activity, dict):  # 旧字符串只能兼容显示，不能做城市字段校验
+                    continue
+                if activity.get("type") == "transfer":
+                    sid = str(activity.get("segment_id") or "")
+                    if sid:
+                        segment_counts[sid] = segment_counts.get(sid, 0) + 1
+                    continue
+                if states.get(key) == "empty":
+                    issues.append(f"第{day.get('day')}天{key}为交通/返程空时段却含活动：{activity.get('title') or activity.get('content')}")
+                elif windows and _activity_conflicts(activity, windows, index, ""):
+                    issues.append(f"第{day.get('day')}天{key}活动与交通时空冲突：{activity.get('title') or activity.get('content')}")
+    for sid, count in segment_counts.items():
+        if count != 1:
+            issues.append(f"交通段{sid}应只有1条代码交通活动，实际{count}条")
+    return issues
+
+
+async def run_quality_check(plan_data: dict, threshold: float = 0.5, confirmed: str = "",
+                            structure: list[dict] | None = None) -> None:
     """给一份存好的行程打三项分：通过记 INFO，不通过记 WARNING 和裁判给的理由
 
     只是事后告警：行程已经发给用户了，质检不会重新生成，也不会拦住什么。
@@ -137,6 +167,9 @@ async def run_quality_check(plan_data: dict, threshold: float = 0.5, confirmed: 
     """
     title = plan_data.get("title", "未命名行程")  # 取标题
     try:  # 出任何错都吞掉，不能影响用户
+        timeline_issues = spatiotemporal_issues(structure)
+        if timeline_issues:
+            app_logger.warning(f"⚠️ 行程确定性时空质检未通过: {title} | {'；'.join(timeline_issues[:8])}")
         case = LLMTestCase(  # 建评测用例
             input=f"{title}\n{confirmed}".strip(),  # 输入：标题和已确认的内容
             actual_output=plan_to_text(plan_data),  # 实际输出：清单转成的文字
@@ -170,8 +203,8 @@ async def run_quality_check(plan_data: dict, threshold: float = 0.5, confirmed: 
         app_logger.warning(f"行程质检执行异常（已忽略）: {title} | {type(e).__name__}: {e}")
 
 
-def schedule_quality_check(plan_data: dict, confirmed: str = "") -> None:  # 把质检丢到后台跑，用户不用等
+def schedule_quality_check(plan_data: dict, confirmed: str = "", structure: list[dict] | None = None) -> None:
     """清单存好以后调：起一个后台任务去打分，不耽误回复"""
-    task = asyncio.create_task(run_quality_check(plan_data, confirmed=confirmed))  # 起一个后台任务，马上返回
+    task = asyncio.create_task(run_quality_check(plan_data, confirmed=confirmed, structure=structure))
     _BG_TASKS.add(task)  # 自己留一份引用，防止被回收
     task.add_done_callback(_BG_TASKS.discard)  # 任务结束时把引用删掉

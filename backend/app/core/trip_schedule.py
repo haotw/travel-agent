@@ -212,10 +212,11 @@ def day_frames(state: dict) -> dict[int, list[dict]]:  # 算每个交通日的�
     哪天坐用 _leg_query_date（和查票、订酒店同一套算法），几点走几点到从 leg_selections 的车次文字里取
     （"G31 18:04-22:58 二等座626元"，高铁、航班卡片和快速通道写的都是这个格式）。
     认不出时刻的段（自驾、没查到班次）不放进来：代码不知道几点走，这一天照旧按原来的规则处理。
-    过夜的车（到达时刻比出发早）当天按晚上算，第二天不管
+    交通段同时带完整的 departure_at / arrival_at（东八区 ISO 8601）。跨夜班次会同时放进出发日和
+    到达日的 frame，后续时空校验不再靠 HH:MM 字符串猜“次日”。
     """
     import re  # 放函数里用，只有这里要正则
-    from datetime import date  # 日期类型
+    from datetime import date, datetime, timedelta, timezone  # 日期时间类型
     req = state.get("user_requirement") or {}  # 取需求
     try:  # 出发日期可能写错，先兜着
         start = date.fromisoformat(str(req.get("departure_date") or "")[:10])  # 只取前 10 位，解析成日期
@@ -233,13 +234,25 @@ def day_frames(state: dict) -> dict[int, list[dict]]:  # 算每个交通日的�
             continue  # 跳过这段
         dh, dm, ah, am = (int(m.group(k)) for k in (2, 3, 4, 5))  # 把四个时间数字都转成整数
         frm, _, to = leg.partition("→")  # 段名拆成出发地和到达地
-        out.setdefault((date.fromisoformat(day) - start).days + 1, []).append({  # 按第几天归类；这一天还没有就先建个空列表
+        zone = timezone(timedelta(hours=8))  # 当前项目的国内交通统一按北京时间
+        dep_at = datetime.combine(date.fromisoformat(day), datetime.min.time(), tzinfo=zone).replace(hour=dh, minute=dm)
+        arr_at = dep_at.replace(hour=ah, minute=am)
+        if (ah, am) < (dh, dm):  # 到达钟点早于出发钟点，说明跨到次日
+            arr_at += timedelta(days=1)
+        base = {
             # 车次、起止站、发车和到达时刻，统一成两位数格式
-            "code": m.group(1), "from": frm, "to": to, "dep": f"{dh:02d}:{dm:02d}", "arr": f"{ah:02d}:{am:02d}",
-            # 发车、到达落在哪个时段；到达比发车早说明跨夜，算晚上
-            "dep_slot": clock_slot(dh), "arr_slot": clock_slot(ah) if (ah, am) >= (dh, dm) else 3,
+            "segment_id": f"s{i + 1}", "code": m.group(1), "from": frm, "to": to,
+            "dep": f"{dh:02d}:{dm:02d}", "arr": f"{ah:02d}:{am:02d}",
+            "departure_at": dep_at.isoformat(), "arrival_at": arr_at.isoformat(),
+            "dep_slot": clock_slot(dh), "arr_slot": clock_slot(ah),
             "rest": m.group(6).strip(),  # 车次后面剩下的文字，比如座位和票价
-        })  # 这一条写完了
+        }
+        frame_date = dep_at.date()
+        while frame_date <= arr_at.date():  # 跨夜时出发日、到达日都需要知道人在路上
+            day_no = (frame_date - start).days + 1
+            if 1 <= day_no <= int(req.get("travel_days") or 0):
+                out.setdefault(day_no, []).append({**base, "frame_date": frame_date.isoformat()})
+            frame_date += timedelta(days=1)
     for v in out.values():  # 每一天的班次
-        v.sort(key=lambda x: x["dep"])  # 按发车时间排序
+        v.sort(key=lambda x: x["departure_at"])  # 按完整出发时间排序
     return out  # 交回每天的班次

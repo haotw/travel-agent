@@ -17,6 +17,20 @@ _SLOT_RENDER = (("morning", "上午"), ("noon", "中午"), ("afternoon", "下午
 _INVITE_TAIL = "\n\n如需调整（天数/预算/目的地等），直接告诉我即可。"  # 正文最后那句邀请语
 
 
+def _item_text(value) -> str:
+    """渲染新 Activity；历史字符串仍原样显示。"""
+    if isinstance(value, str):
+        return value.strip()
+    if not isinstance(value, dict):
+        return ""
+    start, end = str(value.get("start_time") or "").strip(), str(value.get("end_time") or "").strip()
+    clock = f"{start}-{end}" if start and end and start != end else start
+    title, content = str(value.get("title") or "").strip(), str(value.get("content") or "").strip()
+    if title and title not in content:
+        content = f"「{title}」{content}"
+    return " ".join(x for x in (clock, content or title) if x).strip()
+
+
 def _render_confirmed_block(transport_legs: list | None, hotels: list | None) -> str:  # 拼"已确认的交通与住宿"这一块
     """"已确认的交通与住宿"那一块（内容来自状态里的 selected_transport_legs / selected_hotels）
 
@@ -52,14 +66,17 @@ def _render_itinerary_body(  # 代码拼行程正文：数字全来自状态，�
     lines = [confirmed + "\n", "### 详细行程\n"] if confirmed else ["### 详细行程\n"]  # 有就放最前面，再接"详细行程"
 
     for d in days:  # 一天天拼
-        city = str(d.get("city") or "").strip()  # 这天的城市
-        # 交通日的标题写成"上海→天津"（取代码写的班次条目里的起止城市，见 itinerary_tools._leg_item）：
-        # 那天出发前还在上海，只写"天津"会让人以为一整天都在天津
-        route = re.search(r"乘「\S+ (\S+?)→(\S+?)」", " ".join(str(x) for k, _ in _SLOT_RENDER for x in (d.get(k) or [])))
-        city = f"{route.group(1)}→{route.group(2)}" if route else city  # 交通日的标题写"出发→到达"
+        city = str(d.get("city") or "").strip()  # 兼容旧数据
+        if d.get("day_type") == "transfer":
+            city = f"{d.get('origin_city', '')}→{d.get('destination_city', '')}".strip("→")
+        elif not city:
+            activity_cities = [str(x.get("city") or "") for k, _ in _SLOT_RENDER
+                               for x in (d.get(k) or []) if isinstance(x, dict) and x.get("city")]
+            city = next(iter(activity_cities), "")
         lines.append(f"\n#### Day {d.get('day')}{' ' + city if city else ''}\n")  # 每天一个小标题
         for key, label in _SLOT_RENDER:  # 四个时段
-            items = [str(x).strip() for x in (d.get(key) or []) if str(x).strip()]  # 这个时段的内容，去掉空的
+            items = [_item_text(x) for x in (d.get(key) or [])]
+            items = [x for x in items if x]
             if not items:        # 最后一天返程之后的时段是空的，标题也不写
                 continue  # 这一轮到此为止，跳到下一轮
             lines.append(f"\n- **{label}**\n")  # 时段标题
@@ -79,8 +96,9 @@ def _render_itinerary_body(  # 代码拼行程正文：数字全来自状态，�
         day_count = int(req.get("travel_days") or 0) or len(days) or 1
         nights = max(day_count - 1, 1)  # 住几晚
         rooms = max((people + 1) // 2, 1)      # ceil(people/2)：这样写就不用 import math
-        city_count = len({str(d.get("city")).strip() for d in days  # 去了几座城
-                          if str(d.get("city") or "").strip()}) or 1  # 只算写了城市的日子
+        city_count = len({str(x.get("city") or "").strip() for d in days for key, _ in _SLOT_RENDER
+                          for x in (d.get(key) or []) if isinstance(x, dict) and x.get("type") != "transfer"
+                          and str(x.get("city") or "").strip()}) or 1
         transport_cost = float(b.get("transport") or 0)  # 交通费
         accommodation_cost = float(b.get("accommodation") or 0)  # 住宿费
         food_cost = float(b.get("food") or 0)  # 餐饮费

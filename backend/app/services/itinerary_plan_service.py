@@ -54,6 +54,10 @@ class ScenicSpot(BaseModel):  # 清单里的一个条目
     toponym_image_list: list[str] = Field(description="图片列表，无则空数组")  # 图片列表
     longitude: float | None = Field(default=None, description="经度")  # 经度，后面补
     latitude: float | None = Field(default=None, description="纬度")  # 纬度，后面补
+    city: str = Field(default="", description="活动实际发生城市")
+    activity_type: str = Field(default="attraction", description="活动类型")
+    start_time: str = ""
+    end_time: str = ""
 
 
 class ItineraryItem(BaseModel):  # 一个时段
@@ -89,21 +93,31 @@ _LEAD_TIME_RE = re.compile(r"^\s*\d{1,2}[:：]\d{2}(\s*[-~—]\s*\d{1,2}[:：]\d
 _PLACE_MARK_RE = re.compile(r"「([^「」]{1,24})」")
 
 
-def _spot_from_text(text: str) -> ScenicSpot:  # 把一条行程文字转成清单条目
+def _spot_from_text(value) -> ScenicSpot:  # 把一条行程活动转成清单条目
     """代码拼清单时，把一条行程文字变成一个景点：开头那一截当景点名，整条当介绍（图片、坐标后面再补）
 
     一定要先去掉开头的时间：按冒号切的话，"09:00 天安门广场观升旗"会被切成"09"，
     后面拿"09"去高德搜坐标和图片，整份清单就既没坐标也没图了
     """
-    text = text.strip()  # 去掉首尾空白
+    activity = value if isinstance(value, dict) else {}
+    if activity:
+        start, end = str(activity.get("start_time") or ""), str(activity.get("end_time") or "")
+        clock = f"{start}-{end}" if start and end and start != end else start
+        title = str(activity.get("title") or "").strip()
+        content = str(activity.get("content") or title).strip()
+        text = " ".join(x for x in (clock, content) if x).strip()
+    else:
+        text, title = str(value).strip(), ""
     # 写了「地名」就用它；没写的（退房、自由安排、车次）照旧取开头那一截。
     # 以前只取开头，"13:40 南市食品街吃耳朵眼炸糕"的标题是整句，拿整句去高德搜不准；"酒店退房寄存行李"这种可能搜到不相干的地方，配上别处的照片
     m = _PLACE_MARK_RE.search(text)
     # 优先取「」里的名字，否则取时间后面第一段
-    head = m.group(1).strip() if m else re.split(r"[，,。；;：:\s（(]", _LEAD_TIME_RE.sub("", text), maxsplit=1)[0][:24]
+    head = title or (m.group(1).strip() if m else re.split(r"[，,。；;：:\s（(]", _LEAD_TIME_RE.sub("", text), maxsplit=1)[0][:24])
     return ScenicSpot(  # 建条目
         toponym=head or text[:24], toponym_desc=text,  # 名字和完整文字
         toponym_image="", toponym_image_list=[],  # 图片先空着，后面补
+        city=str(activity.get("city") or ""), activity_type=str(activity.get("type") or "attraction"),
+        start_time=str(activity.get("start_time") or ""), end_time=str(activity.get("end_time") or ""),
     )  # 条目写完了
 
 def _fallback_title(markdown: str, days: int) -> str:  # 生成标题的兜底
@@ -126,7 +140,7 @@ def _plan_from_structure(days: list[dict], markdown: str = "") -> TravelItinerar
             ItineraryItem(  # 建时段
                 time=label,  # 时段名
                 # 每条转成条目
-                scenic_spots_list=[_spot_from_text(str(t)) for t in (d.get(key) or []) if str(t).strip()],
+                scenic_spots_list=[_spot_from_text(t) for t in (d.get(key) or []) if t],
             )  # 时段写完了
             for key, label in _SLOT_TIME_LABELS if d.get(key)  # 只留有内容的时段
         ]  # 列表写完了
@@ -137,7 +151,12 @@ def _plan_from_structure(days: list[dict], markdown: str = "") -> TravelItinerar
         ))  # 这一天写完了
     # 标题用行程经过的城市，比如"上海·天津 4 日行程"。markdown 第一行是代码写的引导语
     # （"已按 4 天行程生成如下安排："），拿来当标题不合适，只在没有城市时兜底
-    cities = [c for c in dict.fromkeys(str(d.get("city") or "").strip() for d in days or [] if isinstance(d, dict)) if c]
+    cities = [c for c in dict.fromkeys(
+        str(a.get("city") or "").strip() for d in days or [] if isinstance(d, dict)
+        for key, _ in _SLOT_TIME_LABELS for a in (d.get(key) or [])
+        if isinstance(a, dict) and a.get("type") != "transfer") if c]
+    if not cities:  # 历史字符串结构没有 activity.city，继续读 day.city
+        cities = [c for c in dict.fromkeys(str(d.get("city") or "").strip() for d in days or [] if isinstance(d, dict)) if c]
     # 标题：城市加天数，没城市就用兜底
     title = f"{'·'.join(cities)} {len(out)} 日行程" if cities else _fallback_title(markdown, len(out))
     return TravelItinerary(title=title, itinerary_list=out)  # 打包成清单
@@ -247,10 +266,10 @@ async def _enrich_spots(plan: TravelItinerary, day_cities: list[str] | None = No
                 total += 1  # 总数加 1
                 if spot.longitude is not None and spot.toponym_image:  # 已经有坐标和封面
                     continue  # 跳过
-                if _not_a_place(spot.toponym):  # 车次、返程这些不是地点
+                if spot.activity_type in ("transfer", "free_time") or _not_a_place(spot.toponym):
                     skipped += 1  # 跳过数加 1
                     continue  # 跳过
-                city = _search_city(spot.toponym, day_city)  # 算该在哪座城搜
+                city = _search_city(spot.toponym, spot.city or day_city)  # activity.city 是新真源
                 # 按城市和名字分组
                 groups.setdefault((city, _clean_keyword(spot.toponym) or spot.toponym), []).append(spot)
 
@@ -366,7 +385,7 @@ async def generate_plan(  # 生成清单并存库，失败就抛异常
 
     # 补上景点坐标、封面图和每天的路线；补不上也照样存
     try:
-        # 每天的城市
+        # 旧字符串结构才回退 day.city；新结构由每条 activity.city 决定
         day_cities = [str(d.get("city") or "") for d in (structure or []) if isinstance(d, dict)]
         await _enrich_spots(plan, day_cities)   # 景点坐标和封面图
         await _enrich_routes(plan)  # 每天的路线（前端按天画路线图要用）
@@ -393,5 +412,5 @@ async def generate_plan(  # 生成清单并存库，失败就抛异常
 
     # 存好以后在后台给清单打个分，有问题记告警，不耽误这一轮。正文开头"已确认的交通与住宿"是代码写的，给裁判当对照基准
     head, sep, _ = (markdown or "").partition("### 详细行程")
-    schedule_quality_check(plan.model_dump(), head.strip() if sep else "")  # 丢到后台质检，不让用户等
+    schedule_quality_check(plan.model_dump(), head.strip() if sep else "", structure=structure)
     return row.plan_id  # 交回清单 id

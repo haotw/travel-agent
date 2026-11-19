@@ -3,13 +3,14 @@
 行程正文不让模型自己写：模型只交结构化的数据，这里检查一遍，执行器再按数据拼出正文和预算表
 """
 import re  # re：判断返程、抠时间都靠正则
+from datetime import datetime, time, timedelta
 
 from langchain.tools import tool, ToolRuntime  # tool 把函数包成工具；ToolRuntime 让工具读得到状态
 from langchain_core.messages import ToolMessage  # 工具的回话，模型靠它知道结果
 from langgraph.types import Command  # Command：工具用它直接改状态
 from app.core.state import TravelState  # 状态结构，给类型提示用
 from app.utils.logger import app_logger  # 全项目共用的日志对象
-from typing import Annotated  # Annotated 给字符串类型挂校验规则
+from typing import Annotated, Literal  # Annotated 给字符串类型挂校验规则
 from pydantic import BaseModel, Field, ValidationError, ValidationInfo, model_validator  # pydantic 全家：定结构、配规则、拿校验上下文、做整体检查
 from app.core.trip_schedule import _expected_legs, day_frames  # 算交通段和交通日时刻，都在时间表模块里
 
@@ -68,7 +69,7 @@ def _is_return_item(text: str, home: str = "", code: str = "") -> bool:  # 判�
 def _return_slot(day: dict, home: str = "", code: str = "") -> int | None:  # 返程写在哪个时段，没写返回 None
     """末日的返程写在第几个时段（0 上午、1 中午、2 下午、3 晚上），没写返程返回 None"""
     for i, key in enumerate(_SLOT_KEYS):  # 从上午到晚上挨个看
-        if any(_is_return_item(str(x), home, code) for x in (day.get(key) or [])):  # 这个时段有一条是返程
+        if any(_is_return_item(_activity_text(x), home, code) for x in (day.get(key) or [])):  # 这个时段有一条是返程
             return i  # 返回时段序号
     return None  # 都没有
 
@@ -89,6 +90,7 @@ def _slot_of_leg(leg_text: str) -> int:  # 按班次的发车钟点算时段
 
 _ITEM_CLOCK_RE = re.compile(r"^\s*(\d{1,2})[:：](\d{2})")  # 从条目开头抠"09:30"这种时间
 _TRAVEL_VERB_RE = re.compile(r"乘|坐|搭|出发|前往|返程|回程|抵达|到达|回")  # 这些字说明这一条在讲坐车、出发
+_SLOT_BOUNDS = ((time(0), time(11)), (time(11), time(14)), (time(14), time(18)), (time(18), time.max))
 
 
 def _clean_items(value) -> list[str]:  # 把模型写的时段内容整理成干净的字符串列表
@@ -104,6 +106,72 @@ def _clean_items(value) -> list[str]:  # 把模型写的时段内容整理成干
     return out  # 交回干净的列表
 
 
+def _activity_text(value) -> str:
+    """把结构化活动或历史字符串转成给人看的文字。"""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, BaseModel):
+        value = value.model_dump()
+    if not isinstance(value, dict):
+        return ""
+    start, end = str(value.get("start_time") or "").strip(), str(value.get("end_time") or "").strip()
+    clock = f"{start}-{end}" if start and end and end != start else start
+    title, content = str(value.get("title") or "").strip(), str(value.get("content") or "").strip()
+    if title and title not in content:
+        content = f"「{title}」{content}"
+    return " ".join(x for x in (clock, content or title) if x).strip()
+
+
+def _infer_activity_type(text: str) -> str:
+    if _TRAVEL_VERB_RE.search(text) and re.search(r"高铁|火车|航班|飞机|自驾|车次|返程|回程", text):
+        return "transfer"
+    if re.search(r"早餐|午餐|晚餐|餐厅|小吃|人均|用餐", text):
+        return "meal"
+    if re.search(r"酒店|民宿|入住|退房|住处|休息", text):
+        return "hotel"
+    if text.startswith(_FILL_MARK) or re.search(r"自由活动|自由安排", text):
+        return "free_time"
+    return "attraction"
+
+
+def _activity_dict(value, *, default_city: str = "", activity_type: str = "") -> dict | None:
+    """兼容旧字符串，并统一成 Activity 字典。"""
+    if isinstance(value, BaseModel):
+        value = value.model_dump()
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return None
+        mark = re.search(r"「([^「」]+)」", raw)
+        return {"start_time": _item_clock(raw), "end_time": "", "city": default_city,
+                "type": activity_type or _infer_activity_type(raw),
+                "title": mark.group(1).strip() if mark else "", "content": raw}
+    if not isinstance(value, dict):
+        return None
+    raw = str(value.get("content") or value.get("title") or "").strip()
+    if not raw:
+        return None
+    out = {"start_time": str(value.get("start_time") or _item_clock(raw)).strip(),
+           "end_time": str(value.get("end_time") or "").strip(),
+           "city": str(value.get("city") or default_city).strip(),
+           "type": str(value.get("type") or activity_type or _infer_activity_type(raw)).strip(),
+           "title": str(value.get("title") or "").strip(), "content": raw}
+    for key in ("segment_id", "departure_at", "arrival_at"):
+        if value.get(key):
+            out[key] = str(value[key])
+    return out
+
+
+def _clean_activities(value, default_city: str = "") -> list[dict]:
+    out: list[dict] = []
+    for x in value if isinstance(value, list) else ([value] if value else []):
+        for y in (x if isinstance(x, list) else [x]):
+            item = _activity_dict(y, default_city=default_city)
+            if item:
+                out.append(item)
+    return out
+
+
 def _item_clock(text: str) -> str:  # 取条目开头的时间，统一成两位数小时
     """条目开头写的时刻，"9:00 外滩" → "09:00"；没写返回空字符串"""
     m = _ITEM_CLOCK_RE.match(text or "")  # 从开头抠时间
@@ -117,11 +185,39 @@ def _mentions_leg(text: str, code: str) -> bool:  # 这一条是不是在讲坐�
         and bool(_TRAVEL_VERB_RE.search(text or ""))
 
 
-def _leg_item(leg: dict) -> str:  # 交通条目由代码写，模型写的不算数
-    """代码按已确认班次写的那一条：时刻、车次、起止城市、席别票价都是真实数据，不让模型写"""
+def _leg_item(leg: dict) -> dict:  # 交通条目由代码写，模型写的不算数
+    """由已确认班次生成唯一的结构化交通活动。"""
     rest = f"，{leg['rest']}" if leg.get("rest") else ""  # 车次后面的座位票价，有就接上
-    # 拼成"几点乘哪趟车、几点到"，格式全书统一
-    return f"{leg['dep']} 乘「{leg['code']} {leg['from']}→{leg['to']}」出发，{leg['arr']} 到达{leg['to']}{rest}"
+    return {"start_time": leg["dep"], "end_time": leg["arr"], "city": leg["from"], "type": "transfer",
+            "title": f"{leg['code']} {leg['from']}→{leg['to']}",
+            "content": f"乘「{leg['code']} {leg['from']}→{leg['to']}」出发，{leg['arr']} 到达{leg['to']}{rest}",
+            "segment_id": leg.get("segment_id", ""), "departure_at": leg.get("departure_at", ""),
+            "arrival_at": leg.get("arrival_at", "")}
+
+
+def _parse_dt(value) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value or ""))
+    except (TypeError, ValueError):
+        return None
+
+
+def _frame_date(legs: list[dict]):
+    for leg in legs:
+        raw = leg.get("frame_date") or str(leg.get("departure_at") or "")[:10]
+        try:
+            return datetime.fromisoformat(str(raw)).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _slot_datetimes(day, index: int, tz) -> tuple[datetime, datetime]:
+    start_clock, end_clock = _SLOT_BOUNDS[index]
+    start = datetime.combine(day, start_clock, tzinfo=tz)
+    end = (datetime.combine(day + timedelta(days=1), time.min, tzinfo=tz) if index == 3
+           else datetime.combine(day, end_clock, tzinfo=tz))
+    return start, end
 
 
 def _slot_plan(legs: list[dict], home: str) -> dict:  # 算交通日每个时段要写什么：req 必写、opt 可写、empty 留空
@@ -130,27 +226,72 @@ def _slot_plan(legs: list[dict], home: str) -> dict:  # 算交通日每个时段
     need[i]：req 要有安排 / opt 可以空着（从家出发之前，人还在家）/ empty 必须空着（在车上，或已经返程）；
     city[i]：这个时段人在哪座城（代码补位时用）；fixed[i]：这个时段要放的班次
     """
-    need, city, fixed = ["req"] * 4, [""] * 4, {i: [] for i in range(4)}  # 默认四个时段都必写，所在城市待定，都没有固定的班次
-    cursor = 0  # 从哪个时段开始往后算
-    for n, leg in enumerate(legs):  # 按发车顺序看每一趟车
-        a, b = leg["dep_slot"], max(leg["arr_slot"], leg["dep_slot"])  # 这趟车落在哪些时段：发车到到达
-        for s in range(cursor, a):  # 发车之前的时段
-            need[s] = "opt" if n == 0 and leg["from"] == home else "req"  # 第一趟从家里出发时可以不写；否则要写
-            city[s] = leg["from"]  # 那时还在出发城市
-        fixed[a].append(leg)  # 这趟车的条目放在发车那个时段
-        city[a] = leg["from"] if b > a else leg["to"]  # 发车时段算在哪座城：跨时段算出发城市，否则算到达城市
-        if home and leg["to"] == home:                       # 返程：出发以后的时段都空着
-            for s in range(a + 1, 4):  # 返程之后的时段
-                need[s], city[s] = "empty", home  # 都空着，人已经回家了
-            return {"need": need, "city": city, "fixed": fixed}  # 返程后面不用再算
-        for s in range(a + 1, b):                            # 在车上
-            need[s] = "empty"  # 车上的时段不用写
-        if b > a:  # 跨了时段
-            city[b] = leg["to"]  # 到达那个时段算在目的地
-        cursor = b + 1  # 下一趟从到达之后接着算
-    for s in range(cursor, 4):  # 最后一趟之后的时段
-        city[s] = legs[-1]["to"] if legs else ""  # 都在最后到达的城市
-    return {"need": need, "city": city, "fixed": fixed}  # 交回每个时段的要求、城市和班次
+    need, city, fixed = ["req"] * 4, [""] * 4, {i: [] for i in range(4)}
+    day = _frame_date(legs)
+    parsed = [(leg, _parse_dt(leg.get("departure_at")), _parse_dt(leg.get("arrival_at"))) for leg in legs]
+    parsed = [(leg, dep, arr) for leg, dep, arr in parsed if dep and arr]
+    if not day or not parsed:  # 旧 checkpoint 没有完整日期时仍可显示
+        for leg in legs:
+            a, b = int(leg.get("dep_slot", 3)), max(int(leg.get("arr_slot", 3)), int(leg.get("dep_slot", 3)))
+            fixed[a].append(leg)
+            city[a] = str(leg.get("from") or "")
+            for s in range(a + 1, b):
+                need[s] = "empty"
+            for s in range(b, 4):
+                city[s] = str(leg.get("to") or "")
+        return {"need": need, "city": city, "fixed": fixed}
+    tz = parsed[0][1].tzinfo
+    for i in range(4):
+        start, end = _slot_datetimes(day, i, tz)
+        fixed[i] = [leg for leg, dep, _ in parsed if start <= dep < end]
+        covering = [(leg, dep, arr) for leg, dep, arr in parsed if dep < end and arr > start]
+        returned = any(home and leg.get("to") == home and dep <= start for leg, dep, _ in parsed)
+        if returned or any(dep <= start and arr >= end for _, dep, arr in parsed):
+            need[i] = "empty"
+        elif covering or fixed[i]:
+            need[i] = "opt"
+        arrived = [(arr, str(leg.get("to") or "")) for leg, _, arr in parsed if arr <= start]
+        upcoming = [(dep, str(leg.get("from") or "")) for leg, dep, _ in parsed if dep > start]
+        city[i] = (max(arrived, key=lambda x: x[0])[1] if arrived else
+                   min(upcoming, key=lambda x: x[0])[1] if upcoming else str(parsed[-1][0].get("to") or ""))
+        if returned:
+            city[i] = home
+    return {"need": need, "city": city, "fixed": fixed}
+
+
+def _activity_interval(item: dict, day, slot_index: int, tz) -> tuple[datetime, datetime]:
+    slot_start, slot_end = _slot_datetimes(day, slot_index, tz)
+    try:
+        start = datetime.combine(day, time.fromisoformat(str(item.get("start_time") or "")), tzinfo=tz)
+    except ValueError:
+        start = slot_start
+    try:
+        end = datetime.combine(day, time.fromisoformat(str(item.get("end_time") or "")), tzinfo=tz)
+        if end < start:
+            end += timedelta(days=1)
+    except ValueError:
+        end = min(start + timedelta(minutes=30), slot_end)
+    return start, max(start, end)
+
+
+def _activity_conflicts(item: dict, legs: list[dict], slot_index: int, home: str) -> bool:
+    day = _frame_date(legs)
+    parsed = [(leg, _parse_dt(leg.get("departure_at")), _parse_dt(leg.get("arrival_at"))) for leg in legs]
+    parsed = [(leg, dep, arr) for leg, dep, arr in parsed if dep and arr]
+    if not day or not parsed:
+        return False
+    start, end = _activity_interval(item, day, slot_index, parsed[0][1].tzinfo)
+    city = str(item.get("city") or "")
+    for leg, dep, arr in parsed:
+        if home and leg.get("to") == home and start >= dep:
+            return True
+        if start < arr and end > dep:
+            return True
+        if city and start < dep and city == leg.get("to") and city != leg.get("from"):
+            return True
+        if city and start >= arr and city == leg.get("from") and city != leg.get("to"):
+            return True
+    return False
 
 
 def _apply_frames(days: list, frames: dict, home: str) -> tuple[list, list[str]]:  # 按交通日的时刻修正行程：班次放对时段，不合理的删掉
@@ -172,28 +313,26 @@ def _apply_frames(days: list, frames: dict, home: str) -> tuple[list, list[str]]
             out.append(raw)  # 原样留下
             continue  # 看下一天
         plan, d = _slot_plan(legs, home), dict(raw)  # 算出时段要求，复制一份再改
+        unique_legs = list({leg.get("segment_id") or leg.get("code"): leg for leg in legs}.values())
+        d.update(day_type="transfer", origin_city=unique_legs[0].get("from", ""),
+                 destination_city=unique_legs[-1].get("to", ""),
+                 transport_segment_ids=[str(x.get("segment_id")) for x in unique_legs if x.get("segment_id")],
+                 transport_windows=unique_legs,
+                 slot_states={key: plan["need"][i] for i, key in enumerate(_SLOT_KEYS)})
         for i, key in enumerate(_SLOT_KEYS):  # 四个时段挨个看
-            items = _clean_items(d.get(key))  # 先整理这个时段的内容
-            for leg in legs:  # 这天的每趟车
-                wrote = [x for x in items if _mentions_leg(x, leg["code"])]  # 模型自己写的班次条目
-                items = [x for x in items if x not in wrote]  # 先都拿掉，由代码统一写
-                if wrote and leg not in plan["fixed"][i]:  # 写的时段不对
-                    # 记一笔：模型写错时段，代码挪过来
-                    fixes.append(f"放第 {n} 天班次 {leg['code']}（模型写在{_SLOT_LABELS[key]}，按 {leg['dep']} 出发改放）")
-            # 发车之后到到达之前写的安排：人已经在车上
-            late = [x for x in items if any(_item_clock(x) and leg["dep"] <= _item_clock(x) < leg["arr"]
-                                            for leg in plan["fixed"][i])]  # 只看这个时段发车的班次
-            early = [x for x in items if any(_item_clock(x) and _item_clock(x) < leg["arr"]  # 到达之前写的安排：人还没到
-                                             # 只看这个时段到达的班次
-                                             for leg in legs if max(leg["arr_slot"], leg["dep_slot"]) == i > leg["dep_slot"])]
-            drop = items if plan["need"][i] == "empty" else late + early  # 该空着的时段全删，否则只删上面两类
+            items = _clean_activities(d.get(key), plan["city"][i] or str(d.get("city") or ""))
+            model_transfer = [x for x in items if x.get("type") == "transfer" or any(
+                _mentions_leg(_activity_text(x), leg["code"]) for leg in unique_legs)]
+            items = [x for x in items if x not in model_transfer]
+            drop = items if plan["need"][i] == "empty" else [x for x in items if _activity_conflicts(x, legs, i, home)]
             if drop:  # 有要删的
-                # 记一笔
                 fixes.append(f"删第 {n} 天{_SLOT_LABELS[key]} {len(drop)} 条（那时已经在路上或已经返程）")
-            items = [x for x in items if x not in drop]  # 把要删的拿掉
+            if model_transfer:
+                fixes.append(f"删第 {n} 天{_SLOT_LABELS[key]} {len(model_transfer)} 条模型交通描述（班次由代码生成）")
+            items = [x for x in items if x not in drop]
             if plan["fixed"][i]:  # 这个时段有班次
-                # 把代码写的班次条目放进去，按时间排好
-                items = sorted(items + [_leg_item(leg) for leg in plan["fixed"][i]], key=lambda x: _item_clock(x) or "99:99")
+                items += [_leg_item(leg) for leg in plan["fixed"][i]]
+            items.sort(key=lambda x: str(x.get("start_time") or "99:99"))
             d[key] = items  # 写回这个时段
         out.append(d)  # 这一天修完了
     return out, fixes  # 交回修好的行程和改动记录
@@ -207,7 +346,9 @@ def frame_prompt_lines(frames: dict, home: str) -> list[str]:  # 把时段要求
     for n in sorted(frames or {}):  # 按天排序
         plan = _slot_plan(frames[n], home)  # 算这天的时段要求
         # 这天坐哪趟车、几点到
-        legs = "；".join(f"{x['dep']} 从{x['from']}乘 {x['code']} 出发，{x['arr']} 到{x['to']}" for x in frames[n])
+        unique = list({x.get("segment_id") or x.get("code"): x for x in frames[n]}.values())
+        legs = "；".join(f"{x.get('departure_at') or x['dep']} 从{x['from']}乘 {x['code']} 出发，"
+                         f"{x.get('arrival_at') or x['arr']} 到{x['to']}" for x in unique)
         parts = []  # 四个时段的说法
         for i, key in enumerate(_SLOT_KEYS):  # 四个时段挨个看
             # 必写的时段要说明人在哪座城
@@ -226,9 +367,10 @@ def observe_item_chars(days: list) -> None:  # 记录每条的字数，看模型
         if not isinstance(d, dict):  # 防止模型传了奇怪的东西
             continue  # 跳过
         for key in _SLOT_KEYS:  # 每个时段
-            for x in _clean_items(d.get(key)):  # 每一条
-                if not x.startswith(_FILL_MARK) and "乘「" not in x:  # 代码写的补位和班次不算
-                    ITINERARY_ITEM_CHARS.observe(len(x))  # 把字数记进直方图
+            for x in _clean_activities(d.get(key)):  # 每一条
+                text_value = _activity_text(x)
+                if not text_value.startswith(_FILL_MARK) and x.get("type") != "transfer":
+                    ITINERARY_ITEM_CHARS.observe(len(text_value))
 
 
 # 每条写到这么多字才算写得具体。少于它的，本轮第一次提交时列出来退回模型重写；第二次照收，不拿套话补长
@@ -242,10 +384,11 @@ def _short_items(days: list) -> list[str]:  # 挑出写得太短的条目，第�
         if not isinstance(d, dict):  # 防止模型传了奇怪的东西
             continue  # 跳过
         for key in _SLOT_KEYS:  # 每个时段
-            for x in _clean_items(d.get(key)):  # 每一条
+            for x in _clean_activities(d.get(key)):  # 每一条
+                text_value = _activity_text(x)
                 # 太短，而且不是补位和班次
-                if len(x) < _RICH_MIN_CHARS and not x.startswith(_FILL_MARK) and "乘「" not in x:
-                    out.append(f"第 {d.get('day')} 天{_SLOT_LABELS[key]}「{x}」{len(x)} 字")  # 记下哪天哪个时段、原文、几个字
+                if len(text_value) < _RICH_MIN_CHARS and not text_value.startswith(_FILL_MARK) and x.get("type") != "transfer":
+                    out.append(f"第 {d.get('day')} 天{_SLOT_LABELS[key]}「{text_value}」{len(text_value)} 字")
     return out  # 交回太短的条目
 
 
@@ -296,17 +439,41 @@ _ITEM_MIN_CHARS = 15  # 一条至少这么多字，低于它就是敷衍
 PlanItem = Annotated[str, Field(min_length=1)]  # 校验规则挂在类型上：字符串不能是空的
 
 
+class ActivityPlan(BaseModel):
+    """一个具有明确时间、城市和类型的活动；mode=before 兼容历史字符串。"""
+    start_time: str = Field(default="", description="开始时间 HH:MM")
+    end_time: str = Field(default="", description="结束时间 HH:MM")
+    city: str = Field(default="", description="活动实际发生城市")
+    type: Literal["attraction", "meal", "hotel", "transfer", "free_time"] = "attraction"
+    title: str = Field(default="", description="景点、餐厅、酒店或交通标题")
+    content: str = Field(min_length=1, description="给用户看的具体安排")
+    segment_id: str = ""
+    departure_at: str = ""
+    arrival_at: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy(cls, value):
+        return _activity_dict(value) or value
+
+
 class DayPlan(BaseModel):  # 一天的行程结构：模型按这个填
     """一天的行程：上午、中午、下午、晚上四个时段，再加几条当天的小贴士"""
     day: int = Field(ge=1, description="第几天（从1开始，连续覆盖1~旅行天数）")  # 第几天，必须大于等于 1
     city: str = Field(default="", description="当天所在城市，如“重庆”")  # 当天在哪座城
+    day_type: Literal["stay", "transfer"] = "stay"
+    origin_city: str = ""
+    destination_city: str = ""
+    transport_segment_ids: list[str] = Field(default_factory=list)
+    transport_windows: list[dict] = Field(default_factory=list)
+    slot_states: dict[str, Literal["req", "opt", "empty"]] = Field(default_factory=dict)
     # 时段"至少 1 条"不写在字段上：末日返程之后的时段可以空着，要知道哪天是末日，得在 ItineraryBody 里查
-    morning: list[PlanItem] = Field(default_factory=list, description="上午安排（1~2条，含玩法/看点/门票或耗时）")
+    morning: list[ActivityPlan] = Field(default_factory=list, description="上午活动对象列表")
     # 中午安排；描述会进工具的参数说明，模型看得到
-    noon: list[PlanItem] = Field(default_factory=list, description="中午安排（1~2条，午餐写店名+招牌菜+人均）")
+    noon: list[ActivityPlan] = Field(default_factory=list, description="中午活动对象列表")
     # 下午安排
-    afternoon: list[PlanItem] = Field(default_factory=list, description="下午安排（1~2条，含玩法与建议停留时长）")
-    evening: list[PlanItem] = Field(default_factory=list, description="晚上安排（1~2条）")  # 晚上安排
+    afternoon: list[ActivityPlan] = Field(default_factory=list, description="下午活动对象列表")
+    evening: list[ActivityPlan] = Field(default_factory=list, description="晚上活动对象列表")  # 晚上安排
     # 当天的小贴士
     tips: list[PlanItem] = Field(default_factory=list, description="当天实用小贴士（1~3条：门票/预约/交通接驳/避坑）")
 
@@ -346,7 +513,8 @@ class ItineraryBody(BaseModel):  # 整份行程结构，硬约束都写在这
                         raise ValueError(f"第 {d.day} 天「{_SLOT_LABELS[key]}」要空着：那时已经在路上或已经返程")
                     for leg in plan["fixed"][i]:  # 这个时段该有的班次
                         # 模型没写这趟车
-                        if not any(_mentions_leg(str(x), leg["code"]) for x in getattr(d, key)):
+                        if not any(x.type == "transfer" and x.segment_id == leg.get("segment_id")
+                                   for x in getattr(d, key)):
                             # 报错，告诉它写在哪
                             raise ValueError(f"第 {d.day} 天的 {leg['code']}（{leg['dep']} 出发）要写在「{_SLOT_LABELS[key]}」")
             elif need and d.day == need and not local:  # 最后一天又没交通信息，也不是本地游玩
@@ -365,12 +533,13 @@ class ItineraryBody(BaseModel):  # 整份行程结构，硬约束都写在这
                 raise ValueError(f"第 {d.day} 天缺少 tips：每天至少 1 条实用小贴士（预约/门票/交通接驳/避坑）")
             for key in _SLOT_KEYS + ("tips",):  # 每个时段和小贴士都查字数
                 for item in getattr(d, key):  # 每一条
-                    if len(str(item).strip()) >= _ITEM_MIN_CHARS:  # 够长就过
+                    text_value = item if isinstance(item, str) else _activity_text(item)
+                    if len(text_value.strip()) >= _ITEM_MIN_CHARS:  # 够长就过
                         continue  # 看下一条
                     raise ValueError(  # 太短，报错
                         # 哪天哪个时段哪一条
-                        f"第 {d.day} 天「{_SLOT_LABELS.get(key, '小贴士')}」的条目「{str(item).strip()}」"
-                        f"只有 {len(str(item).strip())} 字：每条不少于 {_ITEM_MIN_CHARS} 字"  # 只有几个字
+                        f"第 {d.day} 天「{_SLOT_LABELS.get(key, '小贴士')}」的条目「{text_value.strip()}」"
+                        f"只有 {len(text_value.strip())} 字：每条不少于 {_ITEM_MIN_CHARS} 字"  # 只有几个字
                         f"（时间/地点 + 玩法或看点 + 价格或时长）"  # 告诉模型该写什么
                     )  # 报错写完了
 
@@ -512,7 +681,8 @@ def _off_route(days: list, cities: list[str], frames: dict, home: str, need: int
         allowed = _day_allowed(n, cities, frames, home, need)  # 这天允许的城市
         wrong = [c for c in named_cities(str(d.get("city") or "")) if c not in allowed]  # 这天标的城市不在允许范围
         hit: dict[str, list[str]] = {}  # 每座城命中的条目
-        for x in (y for key in _SLOT_KEYS for y in _clean_items(d.get(key))):  # 这天所有时段的所有条目
+        for activity in (y for key in _SLOT_KEYS for y in _clean_activities(d.get(key))):
+            x = _activity_text(activity)
             for c in CITY_PROVINCE:  # 每座城都看一遍
                 # 提到了这座城，而且不在允许范围
                 if c in x and not any(c in a for a in allowed) \
@@ -550,7 +720,7 @@ def _drop_off_route(days: list, off: list[dict], cities: list[str]) -> tuple[lis
             fixes.append(f"删第 {x['day']} 天（写成了{x['city']}，路线上没有）")  # 记一笔
         else:  # 只有几条写到路线外
             for key in _SLOT_KEYS:  # 每个时段
-                d[key] = [y for y in _clean_items(d.get(key)) if y not in x["items"]]  # 删掉有问题的条目
+                d[key] = [y for y in _clean_activities(d.get(key)) if _activity_text(y) not in x["items"]]
             # 记一笔
             fixes.append(f"删第 {x['day']} 天 {len(x['items'])} 条（要去路线外的{'、'.join(x['names'])}）")
         out.append(d)  # 这一天修完了
@@ -655,14 +825,25 @@ def _normalize_itinerary_days(  # 修整行程：缺的补、多的删、太短�
             fixes.append(f"补第 {day} 天")  # 记一笔
         # 交通日按班次时刻定哪些时段要补、在哪座城补（frames 由 trip_schedule.day_frames 算）
         plan = _slot_plan(frames[day], home) if frames and frames.get(day) else None
+        if plan:
+            unique_legs = list({x.get("segment_id") or x.get("code"): x for x in frames[day]}.values())
+            d.update(day_type="transfer", origin_city=unique_legs[0].get("from", ""),
+                     destination_city=unique_legs[-1].get("to", ""),
+                     transport_segment_ids=[str(x.get("segment_id")) for x in unique_legs if x.get("segment_id")],
+                     transport_windows=unique_legs,
+                     slot_states={key: plan["need"][i] for i, key in enumerate(_SLOT_KEYS)})
+        else:
+            d.setdefault("day_type", "stay")
         is_last = bool(need) and day == need and not local and plan is None  # 最后一天要单独处理返程
         for key in _SLOT_KEYS:  # 四个时段挨个看
-            items = _clean_items(d.get(key))  # 先整理内容
-            # 太短的条目补一截。末日的返程条目补的是乘车提醒，不能补成"建议停留 1~2 小时"
-            d[key] = [x if len(x) >= _ITEM_MIN_CHARS
-                      # 太短就补一句，返程条目补返程的话
-                      else x + (_BACK_PAD if is_last and _is_return_item(x, home, return_code) else _ITEM_PAD)
-                      for x in items]  # 每一条都过一遍
+            default_city = (plan["city"][_SLOT_KEYS.index(key)] if plan else "") or str(d.get("city") or "")
+            items = _clean_activities(d.get(key), default_city)
+            for item in items:
+                text_value = _activity_text(item)
+                if len(text_value) < _ITEM_MIN_CHARS:
+                    item["content"] = str(item.get("content") or "") + (
+                        _BACK_PAD if is_last and _is_return_item(text_value, home, return_code) else _ITEM_PAD)
+            d[key] = items
         # 末日先找返程，找不到就按班次时刻放一条；返程之后的时段不补
         fill_upto = len(_SLOT_KEYS) - 1
         if is_last:  # 最后一天
@@ -672,7 +853,8 @@ def _normalize_itinerary_days(  # 修整行程：缺的补、多的删、太短�
                 if len(back) < _ITEM_MIN_CHARS:  # 太短会被长度检查打回，这里先补长
                     back += _BACK_PAD  # 补长
                 ret = back_slot if 0 <= back_slot < len(_SLOT_KEYS) else len(_SLOT_KEYS) - 1  # 放到返程班次所在的时段
-                d[_SLOT_KEYS[ret]] = d[_SLOT_KEYS[ret]] + [back]  # 加到这个时段最后
+                d[_SLOT_KEYS[ret]] = d[_SLOT_KEYS[ret]] + [_activity_dict(
+                    back, default_city=home, activity_type="transfer")]
                 fixes.append(f"补第 {day} 天返程（{_SLOT_LABELS[_SLOT_KEYS[ret]]}）")  # 记一笔
             fill_upto = ret  # 返程之后的时段不用补位
         for i, key in enumerate(_SLOT_KEYS):  # 四个时段挨个看
@@ -682,8 +864,15 @@ def _normalize_itinerary_days(  # 修整行程：缺的补、多的删、太短�
                 d[key] = []  # 该空着的清空
             elif not d[key] and (plan["need"][i] == "req" if plan else i <= fill_upto):  # 没写，又是必写的时段
                 # 填一条"自由安排"
-                d[key] = [_fill_item(key, day, (plan["city"][i] if plan else "") or str(d.get("city") or ""))]
+                fill_city = (plan["city"][i] if plan else "") or str(d.get("city") or "")
+                d[key] = [_activity_dict(_fill_item(key, day, fill_city), default_city=fill_city,
+                                         activity_type="free_time")]
                 fixes.append(f"补第 {day} 天{_SLOT_LABELS[key]}")  # 记一笔
+            if plan and plan["fixed"][i]:
+                existing = {str(x.get("segment_id") or "") for x in _clean_activities(d[key]) if x.get("type") == "transfer"}
+                d[key] = _clean_activities(d[key]) + [_leg_item(leg) for leg in plan["fixed"][i]
+                                                       if str(leg.get("segment_id") or "") not in existing]
+                d[key].sort(key=lambda x: str(x.get("start_time") or "99:99"))
         tips = _clean_items(d.get("tips"))  # 整理小贴士
         tips = [x if len(x) >= _ITEM_MIN_CHARS else x + _TIP_PAD for x in tips]  # 太短的补长
         d["tips"] = tips or [_fill_tip(day, str(d.get("city") or ""))]  # 一条都没有就补一条
@@ -735,16 +924,9 @@ def submit_itinerary_body_tool(  # 行程步的工具：提交逐日行程结构
     """提交结构化逐日行程；校验通过后由系统渲染正文与预算表。
     仅提交数据，禁止自行编写行程正文或预算表格，正文、预算明细表由系统按结构渲染。
 
-    参数说明：
-    - days: 逐日行程列表，单条样例
-      {"day": 1, "city": "北京",
-       "morning": ["09:00 「天安门广场」观升旗（提前1小时到，安检排队约20分钟；广场免费，故宫需提前7天预约）"],
-       "noon": ["12:00 前门大街「四季民福」烤鸭，招牌酥皮烤鸭+芥末鸭掌，人均约150元"],
-       "afternoon": ["14:00 「故宫博物院」中轴线游览（午门进、神武门出，重点看太和殿与珍宝馆，建议停留3小时，门票60元）"],
-       "evening": ["18:00 什刹海「烤肉季」铜锅涮肉，人均约120元，2人铜锅+麻酱烧饼"],
-       "tips": ["故宫、国博需实名预约，建议出发前7天在官方小程序抢票", "地铁1号线天安门东站出站最便捷，天安门周边不可停车"]}
-    硬约束：每个时段至少1条，每条不少于15字（建议写到40~80字，原样显示在正文和行程清单里）；要去的景点、店名写在「」里；每天至少1条tips；天序号覆盖1~旅行天数、不重不漏；
-    最后一天必须包含返程，写在返程班次出发时刻所在的时段，返程之后的时段留空（空列表）。
+    days 中每个时段提交 Activity 对象，包含 start_time、end_time、city、type、title、content。
+    普通时段每条不少于15字；交通中和返程后的时段允许空列表。type=transfer 的活动禁止由模型创建，
+    系统会根据已确认班次写入唯一交通活动，并补齐 day_type、起止城市和交通段编号。
     """
     state = runtime.state  # 取当前状态
     # 多城天数不够就不收：交上来也排不出完整的行程
