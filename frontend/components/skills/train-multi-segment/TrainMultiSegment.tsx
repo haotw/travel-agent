@@ -26,6 +26,8 @@ import {
   type TrainMultiSegmentSubmitPayload,
   type TrainOption,
   type TrainSegment,
+  type TrainSearchCriteria,
+  type TrainRequeryResult,
   type TrainSelectionMap,
   type TrainStage,
 } from './types';
@@ -41,6 +43,8 @@ export interface TrainMultiSegmentProps {
   submitted?: boolean;
   /** [MERGE] 已提交前的选中账本（切回会话时复原预览） */
   initialSelections?: Record<string, string>;
+  /** 只重新查询当前段，不推进状态机。 */
+  onRequery?: (segmentId: string, candidateVersion: number, criteria: TrainSearchCriteria) => Promise<TrainRequeryResult>;
 }
 
 // ==================== 取数工具 ====================
@@ -66,7 +70,7 @@ function SkillProgress({
     () => [
       ...segments.map((segment, index) => {
         // 空段（本次实时无候选）标记为可跳过：指示器按"已完成"呈现，不滞留成待办
-        const skippable = segment.train_list.length === 0;
+        const skippable = false;
         return {
           key: segment.segment_id,
           label: `第 ${index + 1} 段`,
@@ -211,8 +215,9 @@ function TrainMultiSegment({
   submitting = false,
   submitted = false,
   initialSelections,
+  onRequery,
 }: TrainMultiSegmentProps) {
-  const segments = data.segments;
+  const [segments, setSegments] = useState(data.segments);
 
   /** 状态机当前阶段（交互规则的唯一流向控制；段数由 segments.length 决定） */
   const [stage, setStage] = useState<TrainStage>(submitted ? 'submit' : 'select');
@@ -220,6 +225,15 @@ function TrainMultiSegment({
   const [stepIndex, setStepIndex] = useState(0);
   /** 选择账本：segment_id → option_id */
   const [selections, setSelections] = useState<TrainSelectionMap>(initialSelections ?? {});
+  const [filtersOpen, setFiltersOpen] = useState<Record<string, boolean>>({});
+  const [criteriaDrafts, setCriteriaDrafts] = useState<Record<string, TrainSearchCriteria>>(() =>
+    Object.fromEntries(data.segments.map((segment) => [segment.segment_id, segment.criteria ?? {
+      from_station_code: null, to_station_code: null, departure_time_start: null,
+      departure_time_end: null, seat_type: '二等座',
+    }])),
+  );
+  const [requerying, setRequerying] = useState(false);
+  const [filterError, setFilterError] = useState('');
 
   const isPreview = stage === 'preview' || stage === 'submit';
   const isLastStep = stepIndex >= segments.length - 1;
@@ -227,13 +241,13 @@ function TrainMultiSegment({
   const currentSelection = currentSegment
     ? selections[currentSegment.segment_id]
     : undefined;
-  /** 该段本次实时无候选（查询超时/失败偶发，不是"该段没车"）：可直接跳过，绝不代用户瞎选 */
+  /** 空候选不再跳过：用户需调整条件、重试或更换交通方式。 */
   const currentEmpty = Boolean(currentSegment) && currentSegment.train_list.length === 0;
 
   /** 全部「有候选」的段已选 + 未提交 → 才允许提交（空段不参与，由后端占位放行） */
   const allSelected = segments.every(
     (segment) =>
-      segment.train_list.length === 0 || Boolean(selections[segment.segment_id]),
+      Boolean(selections[segment.segment_id]),
   );
   const canSubmit = allSelected && !submitting && stage !== 'submit' && !submitted;
 
@@ -242,15 +256,54 @@ function TrainMultiSegment({
     setSelections((prev) => ({ ...prev, [segmentId]: optionId }));
   }, []);
 
+  const updateCriteria = useCallback((segmentId: string, patch: Partial<TrainSearchCriteria>) => {
+    setCriteriaDrafts((prev) => ({ ...prev, [segmentId]: { ...prev[segmentId], ...patch } }));
+    setFilterError('');
+  }, []);
+
+  const handleRequery = useCallback(async (restore = false) => {
+    if (!currentSegment || !onRequery || requerying) return;
+    const criteria: TrainSearchCriteria = restore
+      ? { from_station_code: null, to_station_code: null, departure_time_start: null,
+          departure_time_end: null, seat_type: '二等座' }
+      : criteriaDrafts[currentSegment.segment_id];
+    if (criteria.departure_time_start && criteria.departure_time_end &&
+        criteria.departure_time_start >= criteria.departure_time_end) {
+      setFilterError('结束时间必须晚于开始时间');
+      return;
+    }
+    setRequerying(true);
+    try {
+      const result = await onRequery(currentSegment.segment_id, currentSegment.candidate_version ?? 1, criteria);
+      if (result.segment && ['OK', 'NO_MATCH', 'NO_AVAILABLE_TICKET', 'STALE_CANDIDATE'].includes(result.code)) {
+        setSegments((prev) => prev.map((segment) =>
+          segment.segment_id === result.segment?.segment_id ? result.segment! : segment));
+        setCriteriaDrafts((prev) => ({ ...prev, [currentSegment.segment_id]: result.segment!.criteria ?? criteria }));
+        setSelections((prev) => {
+          const next = { ...prev };
+          delete next[currentSegment.segment_id];
+          return next;
+        });
+        setFilterError(result.code === 'OK' ? '' : result.msg);
+      } else {
+        setFilterError(result.msg);
+      }
+    } catch (error) {
+      setFilterError(error instanceof Error ? error.message : '重新查询失败，请稍后重试');
+    } finally {
+      setRequerying(false);
+    }
+  }, [criteriaDrafts, currentSegment, onRequery, requerying]);
+
   /** 【下一步】：本步未选且**有候选**才返回（按钮已置灰）；空段可直接跳过；第 N 段之后进入预览页 */
   const handleNext = useCallback(() => {
-    if (!currentSelection && !currentEmpty) return;
+    if (!currentSelection) return;
     if (isLastStep) {
       setStage('preview');
       return;
     }
     setStepIndex((prev) => Math.min(prev + 1, segments.length - 1));
-  }, [currentSelection, currentEmpty, isLastStep, segments.length]);
+  }, [currentSelection, isLastStep, segments.length]);
 
   /** 【上一步】：从预览回到末段改选；段内回退一段（第 1 步时按钮置灰） */
   const handlePrev = useCallback(() => {
@@ -281,6 +334,7 @@ function TrainMultiSegment({
             segment_id: segment.segment_id,
             option_id: selections[segment.segment_id] ?? '',
             trainNo: picked?.trainNo ?? '',
+            candidate_version: segment.candidate_version ?? 1,
           };
         }),
     });
@@ -338,7 +392,7 @@ function TrainMultiSegment({
             {currentEmpty ? (
               /* 本次实时无候选（查询超时/失败偶发）：只提示、不阻塞——可直接跳过，费用按估算计入 */
               <p className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-700">
-                该段暂未查询到实时班次，可直接跳过，费用将按估算计入。
+                {currentSegment.query_message || '该段暂未查询到实时班次，请调整条件或重试。'}
               </p>
             ) : (
               currentSegment.train_list.map((train) => (
@@ -351,6 +405,64 @@ function TrainMultiSegment({
               ))
             )}
           </div>
+          {onRequery && (
+            <div className="mt-4 rounded-md border border-black/10 bg-white/60 p-4">
+              <button type="button"
+                onClick={() => setFiltersOpen((prev) => ({ ...prev, [currentSegment.segment_id]: !prev[currentSegment.segment_id] }))}
+                className="flex w-full items-center justify-between text-sm font-semibold text-text-serif">
+                <span>没有合适的车次？调整查询条件</span>
+                <i className={`fa-solid fa-chevron-${filtersOpen[currentSegment.segment_id] ? 'up' : 'down'} text-xs`} />
+              </button>
+              {filtersOpen[currentSegment.segment_id] && (() => {
+                const criteria = criteriaDrafts[currentSegment.segment_id];
+                return <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <label className="text-xs text-text-light">出发站
+                    <select value={criteria.from_station_code ?? ''}
+                      onChange={(event) => updateCriteria(currentSegment.segment_id, { from_station_code: event.target.value || null })}
+                      className="mt-1 w-full rounded-sm border border-black/15 bg-white px-3 py-2 text-sm text-text-main">
+                      <option value="">系统推荐（{currentSegment.from}）</option>
+                      {(currentSegment.from_station_options ?? []).map((station) => <option key={station.code} value={station.code}>{station.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-xs text-text-light">到达站
+                    <select value={criteria.to_station_code ?? ''}
+                      onChange={(event) => updateCriteria(currentSegment.segment_id, { to_station_code: event.target.value || null })}
+                      className="mt-1 w-full rounded-sm border border-black/15 bg-white px-3 py-2 text-sm text-text-main">
+                      <option value="">系统推荐（{currentSegment.to}）</option>
+                      {(currentSegment.to_station_options ?? []).map((station) => <option key={station.code} value={station.code}>{station.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-xs text-text-light">最早出发
+                    <input type="time" value={criteria.departure_time_start ?? ''}
+                      onChange={(event) => updateCriteria(currentSegment.segment_id, { departure_time_start: event.target.value || null })}
+                      className="mt-1 w-full rounded-sm border border-black/15 bg-white px-3 py-2 text-sm text-text-main" />
+                  </label>
+                  <label className="text-xs text-text-light">最晚出发
+                    <input type="time" value={criteria.departure_time_end ?? ''}
+                      onChange={(event) => updateCriteria(currentSegment.segment_id, { departure_time_end: event.target.value || null })}
+                      className="mt-1 w-full rounded-sm border border-black/15 bg-white px-3 py-2 text-sm text-text-main" />
+                  </label>
+                  <label className="text-xs text-text-light sm:col-span-2">席别
+                    <select value={criteria.seat_type}
+                      onChange={(event) => updateCriteria(currentSegment.segment_id, { seat_type: event.target.value })}
+                      className="mt-1 w-full rounded-sm border border-black/15 bg-white px-3 py-2 text-sm text-text-main">
+                      {['二等座', '一等座', '商务座', '硬座', '硬卧', '软卧', '无座'].map((seat) =>
+                        <option key={seat} value={seat}>{seat}</option>)}
+                    </select>
+                  </label>
+                  {filterError && <p className="sm:col-span-2 text-xs text-red-500">{filterError}</p>}
+                  <div className="sm:col-span-2 flex flex-wrap justify-end gap-2">
+                    <button type="button" onClick={() => handleRequery(true)} disabled={requerying}
+                      className="rounded-sm border border-black/15 px-4 py-2 text-xs text-text-main disabled:opacity-50">恢复系统推荐</button>
+                    <button type="button" onClick={() => handleRequery(false)} disabled={requerying}
+                      className="rounded-sm bg-primary px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                      {requerying ? '查询中…' : '重新查询本段'}
+                    </button>
+                  </div>
+                </div>;
+              })()}
+            </div>
+          )}
         </div>
       )}
 
@@ -386,7 +498,7 @@ function TrainMultiSegment({
                 ) : segment.train_list.length === 0 ? (
                   /* 空段：非错误——按"可跳过"处理（提交时不回传该段，后端以占位文案放行） */
                   <p className="text-xs text-amber-600">
-                    该段暂未查询到实时班次，已跳过，费用将按估算计入
+                    {segment.query_message || '该段暂无可提交班次，请返回并调整查询条件'}
                   </p>
                 ) : (
                   <p className="text-xs text-red-500">
@@ -442,7 +554,7 @@ function TrainMultiSegment({
           <button
             type="button"
             onClick={handleNext}
-            disabled={!currentSelection && !currentEmpty}
+            disabled={!currentSelection}
             className="rounded-sm bg-primary px-6 py-2 text-sm font-semibold text-white transition-colors duration-200 hover:bg-primary-light disabled:cursor-not-allowed disabled:bg-[#ccc]"
           >
             {isLastStep ? '预览全部行程' : '下一步'}

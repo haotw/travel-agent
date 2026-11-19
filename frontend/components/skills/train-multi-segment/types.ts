@@ -52,6 +52,16 @@ export interface TrainOption {
   option_id: string;
 }
 
+export interface StationOption { name: string; code: string }
+
+export interface TrainSearchCriteria {
+  from_station_code?: string | null;
+  to_station_code?: string | null;
+  departure_time_start?: string | null;
+  departure_time_end?: string | null;
+  seat_type: string;
+}
+
 /** 一段行程（segments 的元素）；段数由用户行程决定，动态可变 */
 export interface TrainSegment {
   /** 段唯一标识，后端按 legs 顺序生成：s1 / s2 / s3 … */
@@ -62,6 +72,12 @@ export interface TrainSegment {
   to: string;
   /** 该段乘车日期 YYYY-MM-DD */
   date: string;
+  candidate_version?: number;
+  criteria?: TrainSearchCriteria;
+  from_station_options?: StationOption[];
+  to_station_options?: StationOption[];
+  query_status?: 'OK' | 'QUERY_FAILED' | 'NO_MATCH' | 'NO_AVAILABLE_TICKET';
+  query_message?: string;
   /** 该段可选车次（后端已按发车时间升序）；查询失败时为空数组 */
   train_list: TrainOption[];
 }
@@ -92,7 +108,15 @@ export type TrainSelectionMap = Record<string, string>;
 export interface TrainMultiSegmentSubmitPayload {
   skill_name: TrainMultiSegmentSkillName;
   /** 按 segments 顺序提交，每段带 segment_id + option_id（身份）+ trainNo（展示用） */
-  segments: Array<{ segment_id: string; option_id: string; trainNo: string }>;
+  segments: Array<{ segment_id: string; option_id: string; trainNo: string; candidate_version: number }>;
+}
+
+export interface TrainRequeryResult {
+  ok: boolean;
+  code: 'OK' | 'STALE_CANDIDATE' | 'SEGMENT_NOT_FOUND' | 'INVALID_CRITERIA' |
+    'INVALID_STATION' | 'QUERY_FAILED' | 'NO_MATCH' | 'NO_AVAILABLE_TICKET' | 'STEP_MISMATCH';
+  msg: string;
+  segment?: TrainSegment | null;
 }
 
 /** 后端提交回执（对应 train_skill_schema.py 的 TrainSubmitResult） */

@@ -20,6 +20,7 @@ import {
   fetchHistoryApi,
   fetchItineraryPlanApi,
   notifyUnauthorized,
+  requeryTrainSegmentApi,
   streamChatApi,
   submitSkillApi,
 } from '@/lib/api';
@@ -37,6 +38,7 @@ import type {
 import type { PersistedChat } from '@/lib/persist';
 import { setPlanLoading, showToast, showPlan } from './uiSlice';
 import type { RootState, AppDispatch } from '../index';
+import type { TrainRequeryResult, TrainSearchCriteria } from '@/components/skills/train-multi-segment/types';
 
 // ==================== 状态类型 ====================
 
@@ -575,6 +577,21 @@ export const submitTrainSkillThunk = createTypedAsyncThunk(
       dispatch(setIsLoading(false));
       dispatch(endStreaming()); // [MERGE] 兜底复位，防止异常路径把输入框锁死
     }
+  },
+);
+
+/** 高铁卡片只重新查询一个 segment，不创建聊天消息，也不推进规划步骤。 */
+export const requeryTrainSegmentThunk = createTypedAsyncThunk(
+  'chat/requeryTrainSegment',
+  async (
+    args: { segmentId: string; candidateVersion: number; criteria: TrainSearchCriteria },
+    { getState },
+  ): Promise<TrainRequeryResult> => {
+    const conversationId = getState().chat.currentConversationId;
+    if (!conversationId) {
+      return { ok: false, code: 'SEGMENT_NOT_FOUND', msg: '会话不存在，请刷新后重试' };
+    }
+    return requeryTrainSegmentApi(conversationId, args.segmentId, args.candidateVersion, args.criteria);
   },
 );
 

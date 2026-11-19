@@ -68,6 +68,21 @@ class TrainOption(BaseModel):  # 一个候选车次，字段名和前端约定�
         return int(value) if float(value).is_integer() else float(value)  # 整数价格不带小数，前端显示 667 而不是 667.0
 
 
+class StationOption(BaseModel):
+    """12306 返回的真实城市车站。"""
+    name: str
+    code: str
+
+
+class TrainSearchCriteria(BaseModel):
+    """只作用于当前交通段的查询条件。"""
+    from_station_code: str | None = None
+    to_station_code: str | None = None
+    departure_time_start: str | None = None
+    departure_time_end: str | None = None
+    seat_type: str = "二等座"
+
+
 class TrainSegment(BaseModel):  # 一段的卡片数据
     """发给前端的一段行程（segments 里的一项）；from 一样用别名"""
 
@@ -77,10 +92,17 @@ class TrainSegment(BaseModel):  # 一段的卡片数据
     from_: str = Field(alias="from", description="该段出发城市")  # 出发城市，Python 里 from 是关键字，所以写成 from_
     to: str = Field(description="该段到达城市")  # 到达城市
     date: str = Field(description="该段乘车日期 YYYY-MM-DD")  # 乘车日期
+    candidate_version: int = Field(default=1, ge=1)
+    criteria: TrainSearchCriteria = Field(default_factory=TrainSearchCriteria)
+    from_station_options: list[StationOption] = Field(default_factory=list)
+    to_station_options: list[StationOption] = Field(default_factory=list)
+    query_status: Literal["OK", "QUERY_FAILED", "NO_MATCH", "NO_AVAILABLE_TICKET"] = "OK"
+    query_message: str = ""
     train_list: list[TrainOption] = Field(  # 候选车次
         default_factory=list,  # 默认空列表
         description="该段候选车次（已按发车时间升序）；查询失败时为空数组，前端置灰该段",  # 字段说明
     )  # Field 写完了
+    full_train_list: list[TrainOption] = Field(default_factory=list, exclude=True)
 
 
 class TrainMultiSegmentPayload(BaseModel):  # 整张高铁卡片
@@ -107,6 +129,7 @@ class TrainSubmitSelection(BaseModel):  # 用户在一段里选的内容
     )  # Field 写完了
     # 车次号，只用来展示
     trainNo: str = Field(default="", description="车次号（随 option_id 一起回显，仅作展示）")
+    candidate_version: int = Field(default=1, ge=1)
 
 
 class TrainSubmitPayload(BaseModel):  # 提交接口的请求内容
@@ -127,7 +150,7 @@ class TrainSubmitResult(BaseModel):  # 提交的结果
     code: str = Field(  # 结果码
         description=(  # 字段说明
             "结果码：OK / EMPTY_SELECTION / SEGMENT_NOT_FOUND / TRAIN_NOT_FOUND / "  # 可能的结果码
-            "INCOMPLETE / NO_PAYLOAD / INVALID_PAYLOAD / MISSING_OPTION_ID / STEP_MISMATCH"  # 可能的结果码，接上一行
+            "INCOMPLETE / NO_PAYLOAD / INVALID_PAYLOAD / MISSING_OPTION_ID / STALE_CANDIDATE / STEP_MISMATCH"
         )  # 字段说明写完了
     )  # Field 写完了
     msg: str = Field(description="面向 Agent 的中文说明")  # 给模型和前端看的说明
@@ -139,3 +162,17 @@ class TrainSubmitResult(BaseModel):  # 提交的结果
     texts: list[str] = Field(
         default_factory=list, description="已选定各段的展示文本，按行程段顺序排列"  # 默认空列表
     )  # Field 写完了
+
+
+class TrainRequeryRequest(BaseModel):
+    segment_id: str
+    candidate_version: int = Field(ge=1)
+    criteria: TrainSearchCriteria
+
+
+class TrainRequeryResult(BaseModel):
+    ok: bool
+    code: Literal["OK", "STALE_CANDIDATE", "SEGMENT_NOT_FOUND", "INVALID_CRITERIA",
+                  "INVALID_STATION", "QUERY_FAILED", "NO_MATCH", "NO_AVAILABLE_TICKET", "STEP_MISMATCH"]
+    msg: str
+    segment: TrainSegment | None = None

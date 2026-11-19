@@ -8,6 +8,8 @@
      因为同一段里车次号可能重复），也不检查时间
 """
 import asyncio  # asyncio：各段一起查
+import json
+import re
 from typing import Any, Optional  # 类型提示
 
 from langchain_core.tools import BaseTool  # 工具基类
@@ -19,6 +21,9 @@ from app.capabilities.train_multi_segment.train_skill_schema import (  # 高铁�
     TrainMultiSegmentPayload,  # 整张卡片
     TrainOption,  # 一个候选车次
     TrainSegment,  # 一段的候选
+    StationOption,
+    TrainSearchCriteria,
+    TrainRequeryResult,
     TrainSubmitPayload,  # 提交的内容
     TrainSubmitResult,  # 提交的结果
 )  # 导入写完了
@@ -31,6 +36,8 @@ _SEAT_PRIORITY = ("二等座", "硬座", "一等座", "硬卧", "软卧", "无�
 
 # 查询工具找一次就存起来，几段同时查时共用同一个工具
 _QUERY_TOOL: Optional[BaseTool] = None
+_STATION_TOOL: Optional[BaseTool] = None
+_STATION_CACHE: dict[str, list[StationOption]] = {}
 
 # 最近一次发给前端的候选：提交时就拿它来核对（前端显示的就是这一份）
 # 按 cache_key 分开存（交通步传会话 id），几个会话同时用也不会互相覆盖。
@@ -73,6 +80,59 @@ async def _resolve_query_tool() -> Optional[BaseTool]:  # 找 12306 的查票工
     # 没找到
     app_logger.warning("⚠️ train_multi_segment 未找到 12306 车票查询工具（date/fromStation/toStation）")
     return None  # 返回 None
+
+
+async def _resolve_station_tool() -> Optional[BaseTool]:
+    global _STATION_TOOL
+    if _STATION_TOOL is not None:
+        return _STATION_TOOL
+    for item in await get_all_mcp_tools():
+        if getattr(item, "name", "") == "get-stations-code-in-city":
+            _STATION_TOOL = item
+            return item
+    return None
+
+
+def _parse_station_options(raw: Any) -> list[StationOption]:
+    """兼容 MCP 的 dict/list、JSON 文本和普通文本结果。"""
+    if hasattr(raw, "content"):
+        raw = raw.content
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except json.JSONDecodeError:
+            pairs = re.findall(r"(?:station_name|name|车站)[\"'：:\s]+([^,，}\]\n]+).*?"
+                               r"(?:station_code|code)[\"'：:\s]+([A-Z0-9]+)", raw, re.I)
+            return [StationOption(name=a.strip(' \"\''), code=b.strip()) for a, b in pairs]
+    if isinstance(raw, dict):
+        if (raw.get("station_name") or raw.get("name")) and (raw.get("station_code") or raw.get("code")):
+            return [StationOption(name=str(raw.get("station_name") or raw.get("name")),
+                                  code=str(raw.get("station_code") or raw.get("code")))]
+        if raw and all(isinstance(k, str) and isinstance(v, str) for k, v in raw.items()):
+            return [StationOption(name=k, code=v) for k, v in raw.items()]
+        values = raw.get("data") or raw.get("stations") or raw.get("result") or list(raw.values())
+        raw = values if isinstance(values, list) else [values]
+    out: list[StationOption] = []
+    for item in raw if isinstance(raw, list) else []:
+        for station in _parse_station_options(item):
+            if station.code and station.code not in {x.code for x in out}:
+                out.append(station)
+    return out
+
+
+async def _stations_for_city(city: str) -> list[StationOption]:
+    if city in _STATION_CACHE:
+        return _STATION_CACHE[city]
+    tool = await _resolve_station_tool()
+    if tool is None:
+        return []
+    try:
+        stations = _parse_station_options(await tool.ainvoke({"city": city}))
+    except Exception as exc:
+        app_logger.warning(f"⚠️ 查询{city}真实车站失败：{exc}")
+        return []
+    _STATION_CACHE[city] = stations
+    return stations
 
 
 def _pick_seat(seats: dict, prefer: str) -> Optional[tuple[str, tuple[str, float]]]:  # 按偏好挑座位
@@ -153,7 +213,8 @@ def _rows_to_options(rows: list[dict], prefer_seat: str, limit: int) -> list[Tra
 
 
 async def _query_one_leg(  # 查一段，失败只影响这一段
-    query_tool: BaseTool, segment_id: str, leg: TrainLeg, prefer_seat: str, limit: int  # 查询工具、段号、这段的参数、座位偏好、数量上限
+    query_tool: BaseTool, segment_id: str, leg: TrainLeg, prefer_seat: str, limit: int,
+    from_stations: list[StationOption] | None = None, to_stations: list[StationOption] | None = None,
 ) -> TrainSegment:  # 返回这一段的卡片数据
     """查一段的车次（由 asyncio.gather 几段一起调）；出任何错都返回空的 train_list，不抛"""
     travel_date = (leg.travel_date or "").strip()  # 这段的日期
@@ -167,9 +228,13 @@ async def _query_one_leg(  # 查一段，失败只影响这一段
         return TrainSegment(  # 返回空段，别的段不受影响
             segment_id=segment_id, from_=leg.from_, to=leg.to,  # 段号和起止站
             date=travel_date, train_list=[],  # 日期，候选是空的
+            from_station_options=from_stations or [], to_station_options=to_stations or [],
+            query_status="QUERY_FAILED", query_message="12306 数据源查询失败，请稍后重试",
         )  # 返回写完了
     rows = parse_ticket_rows(raw)  # 解析文本
+    full = _rows_to_options(rows, prefer_seat, 200)
     options = _rows_to_options(rows, prefer_seat, limit)  # 转成候选
+    status = "OK" if options else ("NO_AVAILABLE_TICKET" if rows else "NO_MATCH")
     app_logger.info(  # 记一条
         f"🚄 train_multi_segment {segment_id} {leg.from_}→{leg.to} {travel_date} "  # 查了多少趟
         f"解析 {len(rows)} 趟 → 取 {len(options)} 趟"  # 日志接上一行
@@ -177,6 +242,9 @@ async def _query_one_leg(  # 查一段，失败只影响这一段
     return TrainSegment(  # 返回这一段的数据
         segment_id=segment_id, from_=leg.from_, to=leg.to,  # 段号和起止站
         date=travel_date, train_list=options,  # 日期和候选
+        full_train_list=full, from_station_options=from_stations or [], to_station_options=to_stations or [],
+        query_status=status,
+        query_message="" if status == "OK" else ("查询成功，但暂时没有可购买席位" if rows else "当前条件内没有匹配班次"),
     )  # 返回写完了
 
 
@@ -203,19 +271,79 @@ async def build_train_multi_segment_payload(  # 查全部交通段，拼成一�
     if query_tool is None:                   # 数据源用不了：返回空的段，不抛错打断对话
         empty = TrainMultiSegmentPayload(segments=[  # 工具没有：每段都给空的
             TrainSegment(segment_id=f"s{i}", from_=leg.from_, to=leg.to,  # 段号和起止站
-                         date=(leg.travel_date or "").strip(), train_list=[])  # 日期，候选是空的
+                         date=(leg.travel_date or "").strip(), train_list=[], query_status="QUERY_FAILED",
+                         query_message="12306 数据源暂不可用")
             for i, leg in enumerate(parsed, 1)  # 每一段
         ])  # 卡片写完了
         _PAYLOAD_CACHE.store(empty, cache_key)  # 提交核对也要这份
         return empty  # 返回空卡片
+    cities = list(dict.fromkeys([x for leg in parsed for x in (leg.from_, leg.to)]))
+    station_results = await asyncio.gather(*[_stations_for_city(city) for city in cities])
+    stations = dict(zip(cities, station_results))
     # 全部段同时查：总共只等最慢的那一段
     segments = await asyncio.gather(*[
-        _query_one_leg(query_tool, f"s{index}", leg, seat_type, max_options_per_leg)  # 每段建一个查询
+        _query_one_leg(query_tool, f"s{index}", leg, seat_type, max_options_per_leg,
+                       stations.get(leg.from_), stations.get(leg.to))
         for index, leg in enumerate(parsed, 1)  # 段号从 s1 开始
     ])  # 等全部查完
     payload = TrainMultiSegmentPayload(segments=list(segments))  # 拼成整张卡片
     _PAYLOAD_CACHE.store(payload, cache_key)  # 存一份，提交时核对"选的这趟存不存在"
     return payload  # 交回卡片
+
+
+def _valid_clock(value: str | None) -> bool:
+    return value is None or bool(re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value))
+
+
+async def requery_train_segment(cache_key: str, segment_id: str, candidate_version: int,
+                                criteria: TrainSearchCriteria) -> TrainRequeryResult:
+    """只替换当前段；旧版本、伪造车站和非法时间均不改缓存。"""
+    cached = get_cached_payload(cache_key)
+    if cached is None:
+        return TrainRequeryResult(ok=False, code="SEGMENT_NOT_FOUND", msg="候选缓存已失效，请重新生成高铁卡片")
+    segment = next((x for x in cached.segments if x.segment_id == segment_id), None)
+    if segment is None:
+        return TrainRequeryResult(ok=False, code="SEGMENT_NOT_FOUND", msg="该交通段不属于当前行程")
+    if candidate_version != segment.candidate_version:
+        return TrainRequeryResult(ok=False, code="STALE_CANDIDATE", msg="卡片候选已更新，请使用最新版本", segment=segment)
+    start, end = criteria.departure_time_start, criteria.departure_time_end
+    if not _valid_clock(start) or not _valid_clock(end) or (start and end and start >= end):
+        return TrainRequeryResult(ok=False, code="INVALID_CRITERIA", msg="出发时间格式不正确，且开始时间必须早于结束时间")
+    allowed_seats = set(_SEAT_PRIORITY) | {"商务座", "特等座"}
+    if criteria.seat_type not in allowed_seats:
+        return TrainRequeryResult(ok=False, code="INVALID_CRITERIA", msg="不支持该席别")
+    from_codes = {x.code for x in segment.from_station_options}
+    to_codes = {x.code for x in segment.to_station_options}
+    if criteria.from_station_code and criteria.from_station_code not in from_codes:
+        return TrainRequeryResult(ok=False, code="INVALID_STATION", msg=f"出发站不属于{segment.from_}")
+    if criteria.to_station_code and criteria.to_station_code not in to_codes:
+        return TrainRequeryResult(ok=False, code="INVALID_STATION", msg=f"到达站不属于{segment.to}")
+    station_changed = bool(criteria.from_station_code or criteria.to_station_code or
+                           criteria.seat_type != segment.criteria.seat_type)
+    if station_changed:
+        tool = await _resolve_query_tool()
+        if tool is None:
+            return TrainRequeryResult(ok=False, code="QUERY_FAILED", msg="12306 数据源暂不可用", segment=segment)
+        from_value = criteria.from_station_code or segment.from_
+        to_value = criteria.to_station_code or segment.to
+        try:
+            raw = await tool.ainvoke({"date": segment.date, "fromStation": from_value, "toStation": to_value})
+            rows = parse_ticket_rows(raw)
+            full = _rows_to_options(rows, criteria.seat_type, 200)
+        except Exception as exc:
+            app_logger.warning(f"⚠️ 段级重查 {segment_id} 失败：{exc}")
+            return TrainRequeryResult(ok=False, code="QUERY_FAILED", msg="12306 查询失败，旧候选已保留", segment=segment)
+    else:
+        full = list(segment.full_train_list or segment.train_list)
+    matched = [x for x in full if (not start or x.startTime >= start) and (not end or x.startTime <= end)]
+    available = [x for x in matched if ticket_available(x.ticketStatus)]
+    status = "OK" if available else ("NO_AVAILABLE_TICKET" if matched else "NO_MATCH")
+    updated = segment.model_copy(update={"candidate_version": segment.candidate_version + 1,
+        "criteria": criteria, "full_train_list": full, "train_list": matched[:10], "query_status": status,
+        "query_message": "" if status == "OK" else ("条件内有班次但暂无可购买席位" if matched else "条件内没有匹配班次")})
+    cached.segments[cached.segments.index(segment)] = updated
+    _PAYLOAD_CACHE.store(cached, cache_key)
+    return TrainRequeryResult(ok=status == "OK", code=status, msg=updated.query_message or "已更新当前段候选", segment=updated)
 
 
 # ==================== 提交：只检查选的是不是候选里的（不检查时间） ====================
@@ -252,6 +380,11 @@ def validate_train_submission(  # 提交时核对：只认 option_id
             ok=False, code="SEGMENT_NOT_FOUND",  # 结果码
             msg=f"不存在的行程段：{'、'.join(unknown)}；合法段为 {'、'.join(by_id)}",  # 提示语
         )  # 返回写完了
+    stale = [item.segment_id for item in items
+             if item.candidate_version != by_id[item.segment_id].candidate_version]
+    if stale:
+        return TrainSubmitResult(ok=False, code="STALE_CANDIDATE",
+                                 msg=f"以下行程段候选已更新，请刷新后重新选择：{'、'.join(stale)}")
     bad_train = [  # 找不在候选列表里的车次，防止前端乱传
         f"{item.segment_id}·{item.option_id}" for item in items  # 段号加车次，方便提示
         if item.option_id not in {t.option_id for t in by_id[item.segment_id].train_list}  # 选的编号不在这段的候选里
@@ -264,8 +397,7 @@ def validate_train_submission(  # 提交时核对：只认 option_id
     chosen = {item.segment_id for item in items}  # 用户选了哪些段
     # 这一段查不到车（卡片上是灰的）不算漏选，不然这一段根本没得选，
     #   用户永远选不全，就卡在交通步了。只有"有车却没选"才算没选全
-    missing = [seg.segment_id for seg in cached.segments
-               if seg.segment_id not in chosen and seg.train_list]  # 没选，而且这段本来有候选，才算漏选
+    missing = [seg.segment_id for seg in cached.segments if seg.segment_id not in chosen]
     if missing:  # 有漏选
         return TrainSubmitResult(  # 返回错误
             ok=False, code="INCOMPLETE",  # 结果码
@@ -284,4 +416,5 @@ __all__ = [  # 对外公开的名字
     "get_cached_payload",  # 取缓存的卡片
     "train_score",  # 打分
     "validate_train_submission",  # 提交时核对
+    "requery_train_segment",
 ]  # 列表写完了

@@ -48,11 +48,14 @@ from app.capabilities.hotel_multi_segment.hotel_skill_schema import (  # 住宿�
     HotelMultiSegmentSubmitPayload,  # 提交的内容
     HotelMultiSegmentSubmitResult,  # 提交的结果
 )  # 导入写完了
-from app.capabilities.train_multi_segment.train_flow import apply_train_selection  # 处理高铁提交
+from app.capabilities.train_multi_segment.train_flow import apply_train_selection, requery_train_segment
 from app.capabilities.train_multi_segment.train_skill_schema import (  # 高铁卡片的结构
     TRAIN_MULTI_SEGMENT_SKILL,  # 卡片名字
     TrainSubmitPayload,  # 提交的内容
     TrainSubmitResult,  # 提交的结果
+    TrainRequeryRequest,
+    TrainRequeryResult,
+    TrainSearchCriteria,
 )  # 导入写完了
 from app.utils.logger import app_logger  # 全项目共用的日志对象
 
@@ -64,6 +67,13 @@ class TrainSubmitRequest(BaseModel):  # 高铁提交的请求体
     # 会话 id，不能是空的
     conversation_id: str = Field(min_length=1, description="会话 id（= LangGraph thread_id）")
     payload: TrainSubmitPayload = Field(description="前端 onSubmit 抛出的选择结果")  # 用户在卡片上选的内容
+
+
+class TrainRequeryHttpRequest(BaseModel):
+    conversation_id: str = Field(min_length=1)
+    segment_id: str = Field(min_length=1)
+    candidate_version: int = Field(ge=1)
+    criteria: TrainSearchCriteria
 
 
 class HotelSubmitRequest(BaseModel):  # 住宿提交的请求体
@@ -170,6 +180,22 @@ async def submit_train_multi_segment(  # 提交高铁选择
     return StreamingResponse(  # 包成流式响应返回
         event_generator(), media_type="text/event-stream", headers=_SSE_HEADERS  # 响应类型和防缓冲的头
     )  # 响应写完了
+
+
+@router.post("/train_multi_segment/requery", response_model=TrainRequeryResult)
+async def requery_train_multi_segment(
+        req: TrainRequeryHttpRequest,
+        user: User = Depends(get_current_user),
+        db: AsyncSession = Depends(get_db),
+) -> TrainRequeryResult:
+    """只重新查询一段；会话归属、当前步骤、段、站点和候选版本均由后端校验。"""
+    conv = await get_owned_conversation(db, req.conversation_id, user.id)
+    if not conv:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="会话不存在")
+    request = TrainRequeryRequest(segment_id=req.segment_id, candidate_version=req.candidate_version,
+                                  criteria=req.criteria)
+    async with conversation_lock(req.conversation_id):
+        return await requery_train_segment(req.conversation_id, request)
 
 
 @router.post("/hotel_multi_segment/submit")  # 住宿卡片的提交接口

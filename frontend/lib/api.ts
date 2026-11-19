@@ -6,6 +6,7 @@
  * - 所有接口地址、请求方式与原型页 JS 完全对齐
  */
 import type { AuthResponse, Conversation, HistoryMessage, TravelItinerary, TripFormPayload } from './types';
+import type { TrainRequeryResult, TrainSearchCriteria } from '@/components/skills/train-multi-segment/types';
 
 /** API 基础地址存储键（对应原 #apiBase 输入框） */
 const API_BASE_KEY = 'routemind_api_base';
@@ -250,4 +251,22 @@ export function submitSkillApi(
   const path = SKILL_SUBMIT_PATHS[skillName];
   if (!path) throw new Error(`未登记的 UI Skill：${skillName}`);
   return postStream(path, { conversation_id: conversationId, payload });
+}
+
+/** 只刷新一段高铁候选；返回 JSON，不推进状态机。 */
+export function requeryTrainSegmentApi(
+  conversationId: string,
+  segmentId: string,
+  candidateVersion: number,
+  criteria: TrainSearchCriteria,
+): Promise<TrainRequeryResult> {
+  return request('/api/v1/skills/train_multi_segment/requery', {
+    method: 'POST',
+    body: JSON.stringify({
+      conversation_id: conversationId,
+      segment_id: segmentId,
+      candidate_version: candidateVersion,
+      criteria: criteria,
+    }),
+  });
 }

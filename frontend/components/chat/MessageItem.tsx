@@ -7,17 +7,18 @@ import type { ChatMessage, SkillUiFrame } from '@/lib/types';
 import { escapeHtml } from '@/lib/utils';
 import {
   fetchPlanThunk,
+  requeryTrainSegmentThunk,
   streamingTargets,
   submitTrainSkillThunk,
 } from '@/store/slices/chatSlice';
 import { showToast } from '@/store/slices/uiSlice';
 import { UI_SKILL_REGISTRY, type UiSkillProps } from '../skills/train-multi-segment/skillRegistry';
-import type { TrainMultiSegmentSkillData } from '../skills/train-multi-segment/types';
+import type { TrainMultiSegmentSkillData, TrainRequeryResult, TrainSearchCriteria } from '../skills/train-multi-segment/types';
 import LoadingDots from '../common/LoadingDots';
 
 /** 注册表取组件的统一形态（各 Skill 组件的 props 结构一致，仅 data/payload 类型不同） */
 type AnySkillComponent = React.ComponentType<
-  UiSkillProps<unknown, unknown> & { data: unknown }
+  UiSkillProps<unknown, unknown> & { data: unknown; onRequery?: (segmentId: string, candidateVersion: number, criteria: TrainSearchCriteria) => Promise<TrainRequeryResult> }
 >;
 
 /**
@@ -54,6 +55,12 @@ function SkillBlock({ frame }: { frame: SkillUiFrame }) {
     [dispatch, submitting, frame.skill_name],
   );
 
+  const handleRequery = useCallback(
+    (segmentId: string, candidateVersion: number, criteria: TrainSearchCriteria) =>
+      dispatch(requeryTrainSegmentThunk({ segmentId, candidateVersion, criteria })).unwrap(),
+    [dispatch],
+  );
+
   const key = frame.skill_name as keyof typeof UI_SKILL_REGISTRY;
   if (!(key in UI_SKILL_REGISTRY)) return null;
   const SkillComp = UI_SKILL_REGISTRY[key] as unknown as AnySkillComponent;
@@ -68,6 +75,7 @@ function SkillBlock({ frame }: { frame: SkillUiFrame }) {
         submitting={submitting}
         submitted={done}
         initialSelections={persisted?.selections}
+        onRequery={frame.skill_name === 'train_multi_segment' ? handleRequery : undefined}
       />
     </div>
   );

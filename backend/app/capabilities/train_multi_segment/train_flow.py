@@ -9,6 +9,7 @@
 注意：全程不比较前一段的到站时间和后一段的发车时间，也不判断换乘时间够不够（用户明确这么要求的）
 """
 from typing import Any, Optional  # 类型提示
+import re
 
 # 公共基座：缓存、取状态、算段号
 from app.capabilities.base import SignatureCache, duration_to_minutes, get_agent_and_state, leg_signature, legs_with_dates
@@ -23,6 +24,7 @@ from app.capabilities.train_multi_segment.train_agent_tool import (  # 查询和
     get_cached_payload,  # 读取提交侧校验缓存（查询侧由 build_train_multi_segment_payload 写入）
     train_score,  # 打分
     validate_train_submission,  # 提交时核对
+    requery_train_segment as _requery_cached_segment,
 )  # 导入写完了
 from app.capabilities.train_multi_segment.train_skill_schema import (  # 卡片的几个结构
     TRAIN_MULTI_SEGMENT_SKILL,  # 卡片名字
@@ -30,6 +32,9 @@ from app.capabilities.train_multi_segment.train_skill_schema import (  # 卡片�
     TrainMultiSegmentPayload,  # 整张卡片
     TrainSubmitPayload,  # 提交的内容
     TrainSubmitResult,  # 提交的结果
+    TrainRequeryRequest,
+    TrainRequeryResult,
+    TrainSearchCriteria,
 )  # 导入写完了
 from app.utils.logger import app_logger  # 全项目共用的日志对象
 
@@ -88,10 +93,7 @@ async def emit_train_skill_ui(  # 把高铁卡片推给前端
     if len(legs) < 1:                        # 0 段（出发地就是目的地）不推空卡片
         return None, "skipped"  # 没有交通段，跳过
     payload = await _payload_for(conversation_id, legs)  # 查数据，优先用缓存
-    # 每段都没车就不推：推一张空卡片没有意义
-    if not any(seg.train_list for seg in payload.segments):
-        app_logger.warning("⚠️ 交通步多段班次全部为空，本次不下发选择卡片（避免空卡片）")  # 记一条
-        return None, "empty"  # 每段都没车就不推卡片
+    # 即使当前条件无结果也要下发卡片：用户可以在段内放宽时间或切换真实车站重查。
     push_card(stream, TRAIN_MULTI_SEGMENT_SKILL, payload,  # 推卡片
               f"🚄 已下发多段高铁选择卡片：{len(payload.segments)} 段"  # 日志文字
               f"（各段候选 {[len(s.train_list) for s in payload.segments]}）")  # 每段几个候选
@@ -139,6 +141,35 @@ def _pick_best(options: list[Any], role: str = "out", seed: int = 0) -> Optional
                 lambda o: train_score(duration_to_minutes(o.duration), float(o.price)), role, seed)
 
 
+def _auto_criteria(state: dict, segment) -> TrainSearchCriteria:
+    saved = (state.get("leg_search_preferences") or {}).get(segment.segment_id)
+    if saved:
+        return TrainSearchCriteria.model_validate(saved)
+    text = str((state.get("user_requirement") or {}).get("special_needs") or "")
+    recent = next((str(getattr(m, "content", "") or "") for m in reversed(state.get("messages") or [])
+                   if getattr(m, "type", None) == "human"), "")
+    text = f"{text} {recent}"
+    match = re.search(r"([01]?\d|2[0-3])(?:(?:[:：](\d{2}))|点)\s*[-~—到至]\s*"
+                      r"([01]?\d|2[0-3])(?:(?:[:：](\d{2}))|点)", text)
+    start = f"{int(match.group(1)):02d}:{match.group(2) or '00'}" if match else None
+    end = f"{int(match.group(3)):02d}:{match.group(4) or '00'}" if match else None
+    from_station = next((x for x in segment.from_station_options if x.name in text), None)
+    to_station = next((x for x in segment.to_station_options if x.name in text), None)
+    return TrainSearchCriteria(from_station_code=from_station.code if from_station else None,
+                               to_station_code=to_station.code if to_station else None,
+                               departure_time_start=start, departure_time_end=end)
+
+
+def _filter_for_criteria(segment, criteria: TrainSearchCriteria) -> list[Any]:
+    from_name = next((x.name for x in segment.from_station_options if x.code == criteria.from_station_code), None)
+    to_name = next((x.name for x in segment.to_station_options if x.code == criteria.to_station_code), None)
+    return [x for x in segment.train_list
+            if (not criteria.departure_time_start or x.startTime >= criteria.departure_time_start)
+            and (not criteria.departure_time_end or x.startTime <= criteria.departure_time_end)
+            and (not from_name or x.startStation == from_name) and (not to_name or x.endStation == to_name)
+            and (not criteria.seat_type or x.seatType == criteria.seat_type)]
+
+
 async def auto_select_train_legs(conversation_id: str, state: dict) -> list[str]:  # 全程交给 AI 时由代码选好各段
     """自动模式：不弹卡片，代码把每段都选好，然后进入住宿步
 
@@ -151,7 +182,8 @@ async def auto_select_train_legs(conversation_id: str, state: dict) -> list[str]
     from app.capabilities.base.selection import leg_role, seed_of  # 放函数里 import
     n = len(payload.segments)  # 一共几段
     # 每段代选一个，种子由会话和段号算
-    picks = [_pick_best(list(seg.train_list), leg_role(i, n), seed_of(conversation_id, seg.segment_id, seg.date))
+    picks = [_pick_best(_filter_for_criteria(seg, _auto_criteria(state, seg)), leg_role(i, n),
+                        seed_of(conversation_id, seg.segment_id, seg.date))
              for i, seg in enumerate(payload.segments)]  # 每一段
     # 某段没有能买的车就记 None，后面看到段数不够就不往下走
     ledger = fill_ledger(legs, [(_fmt_option(b), b.price) if b else None for b in picks])
@@ -219,6 +251,20 @@ async def apply_train_selection(  # 处理高铁卡片的提交
         texts=ledger.texts,  # 把每段选的车次带回去，接口那边用它接着跑住宿步
     )  # 返回写完了
 
+
+async def requery_train_segment(conversation_id: str, request: TrainRequeryRequest) -> TrainRequeryResult:
+    """段级重查入口：检查当前步骤，并把本次条件写进当前会话状态。"""
+    agent, config, state = await get_agent_and_state(conversation_id)
+    if state.get("current_step") != "transport_planning":
+        return TrainRequeryResult(ok=False, code="STEP_MISMATCH", msg="当前已不在交通规划步骤，不能修改旧卡片")
+    result = await _requery_cached_segment(conversation_id, request.segment_id,
+                                           request.candidate_version, request.criteria)
+    if result.code in ("OK", "NO_MATCH", "NO_AVAILABLE_TICKET"):
+        prefs = dict(state.get("leg_search_preferences") or {})
+        prefs[request.segment_id] = request.criteria.model_dump()
+        await agent.aupdate_state(config, {"leg_search_preferences": prefs})
+    return result
+
 __all__ = [  # 对外公开的名字
     "train_mode_requested",  # 是不是走高铁
     "multi_leg_train",  # 要不要发卡片
@@ -226,4 +272,5 @@ __all__ = [  # 对外公开的名字
     "auto_select_train_legs",  # 代选
     "apply_train_selection",  # 处理提交
     "build_lead_text",  # 卡片上面那句话
+    "requery_train_segment",
 ]  # 列表写完了

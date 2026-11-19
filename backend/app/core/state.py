@@ -161,6 +161,8 @@ class TravelState(AgentState):  # 整张状态表：每个会话一份，存在 
     selected_hotels: NotRequired[list[str]]  # 选定的各站酒店文字
     # 每一段交通选了哪一班：段名（"北京→上海"）→ 车次文字。行程步写返程用
     leg_selections: NotRequired[dict[str, str]]
+    # 当前行程每段高铁的站点/时间筛选；只随本会话 checkpoint 保存，不写长期记忆
+    leg_search_preferences: NotRequired[dict[str, dict]]
 
     # ========== 最终结果 ==========
     # 挂了上面的合并规则，同一步里有人写空值也不会把结果冲掉
