@@ -1,0 +1,1333 @@
+[
+  {
+    "name": "get_weather_forecast",
+    "description": "查询城市未来天气预报。\n\nArgs:\n    city: 中文城市名，如 \"福州\"、\"北京\"、\"杭州\"；\n          区分模糊地区建议用\"城市+区县\"（如 \"杭州西湖区\"）。\n    date: 可选，指定日期 \"YYYY-MM-DD\"（仅支持未来 4 天内）；\n          不传则返回全部预报（约 4 天）。\n\nReturns:\n    JSON 字符串，包含 city / province / reporttime / casts 数组\n    casts 里每一项：{ date, week, dayweather, nightweather,\n                    daytemp, nighttemp, daywind, ... }",
+    "args_schema": {
+      "properties": {
+        "city": {
+          "type": "string"
+        },
+        "date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "city"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "search_travel_info",
+    "description": "搜索旅游相关信息（景点、攻略、美食、住宿等）。\n\nArgs:\n    query: 搜索关键词，如 \"西安必去景点\"、\"成都美食推荐\"、\n           \"北京交通指南\"、\"杭州住宿攻略\" 等\n    max_results: 返回结果数量，默认 5 条，最多 10 条\n\nReturns:\n    JSON 字符串，包含：\n    - answer: Tavily 生成的问题摘要（相当于\"直接的回答\"）\n    - results: 详细结果列表（title / url / content）",
+    "args_schema": {
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "max_results": {
+          "default": 5,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "maps_direction_bicycling",
+    "description": "骑行路径规划用于规划骑行通勤方案，规划时会考虑天桥、单行线、封路等情况。最大支持 500km 的骑行路线规划",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "origin": {
+          "type": "string",
+          "description": "出发点经纬度，坐标格式为：经度，纬度"
+        },
+        "destination": {
+          "type": "string",
+          "description": "目的地经纬度，坐标格式为：经度，纬度"
+        }
+      },
+      "required": [
+        "origin",
+        "destination"
+      ]
+    }
+  },
+  {
+    "name": "maps_direction_driving",
+    "description": "驾车路径规划 API 可以根据用户起终点经纬度坐标规划以小客车、轿车通勤出行的方案，并且返回通勤方案的数据。",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "origin": {
+          "type": "string",
+          "description": "出发点经纬度，坐标格式为：经度，纬度"
+        },
+        "destination": {
+          "type": "string",
+          "description": "目的地经纬度，坐标格式为：经度，纬度"
+        }
+      },
+      "required": [
+        "origin",
+        "destination"
+      ]
+    }
+  },
+  {
+    "name": "maps_direction_transit_integrated",
+    "description": "根据用户起终点经纬度坐标规划综合各类公共（火车、公交、地铁）交通方式的通勤方案，并且返回通勤方案的数据，跨城场景下必须传起点城市与终点城市",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "origin": {
+          "type": "string",
+          "description": "出发点经纬度，坐标格式为：经度，纬度"
+        },
+        "destination": {
+          "type": "string",
+          "description": "目的地经纬度，坐标格式为：经度，纬度"
+        },
+        "city": {
+          "type": "string",
+          "description": "公共交通规划起点城市"
+        },
+        "cityd": {
+          "type": "string",
+          "description": "公共交通规划终点城市"
+        }
+      },
+      "required": [
+        "origin",
+        "destination",
+        "city",
+        "cityd"
+      ]
+    }
+  },
+  {
+    "name": "maps_direction_walking",
+    "description": "根据输入起点终点经纬度坐标规划100km 以内的步行通勤方案，并且返回通勤方案的数据",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "origin": {
+          "type": "string",
+          "description": "出发点经度，纬度，坐标格式为：经度，纬度"
+        },
+        "destination": {
+          "type": "string",
+          "description": "目的地经度，纬度，坐标格式为：经度，纬度"
+        }
+      },
+      "required": [
+        "origin",
+        "destination"
+      ]
+    }
+  },
+  {
+    "name": "maps_distance",
+    "description": "测量两个经纬度坐标之间的距离,支持驾车、步行以及球面距离测量",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "origins": {
+          "type": "string",
+          "description": "起点经度，纬度，可以传多个坐标，使用竖线隔离，比如120,30|120,31，坐标格式为：经度，纬度"
+        },
+        "destination": {
+          "type": "string",
+          "description": "终点经度，纬度，坐标格式为：经度，纬度"
+        },
+        "type": {
+          "type": "string",
+          "description": "距离测量类型,1代表驾车距离测量，0代表直线距离测量，3步行距离测量"
+        }
+      },
+      "required": [
+        "origins",
+        "destination"
+      ]
+    }
+  },
+  {
+    "name": "maps_geo",
+    "description": "将详细的结构化地址转换为经纬度坐标。支持对地标性名胜景区、建筑物名称解析为经纬度坐标",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "string",
+          "description": "待解析的结构化地址信息"
+        },
+        "city": {
+          "type": "string",
+          "description": "指定查询的城市"
+        }
+      },
+      "required": [
+        "address"
+      ]
+    }
+  },
+  {
+    "name": "maps_regeocode",
+    "description": "将一个高德经纬度坐标转换为行政区划地址信息",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "location": {
+          "type": "string",
+          "description": "经纬度"
+        }
+      },
+      "required": [
+        "location"
+      ]
+    }
+  },
+  {
+    "name": "maps_ip_location",
+    "description": "IP 定位根据用户输入的 IP 地址，定位 IP 的所在位置",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "ip": {
+          "type": "string",
+          "description": "IP地址"
+        }
+      },
+      "required": [
+        "ip"
+      ]
+    }
+  },
+  {
+    "name": "maps_schema_personal_map",
+    "description": "用于行程规划结果在高德地图展示。将行程规划位置点按照行程顺序填入lineList，返回结果为高德地图打开的URI链接，该结果不需总结，直接返回！",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "orgName": {
+          "type": "string",
+          "description": "行程规划地图小程序名称"
+        },
+        "lineList": {
+          "type": "array",
+          "description": "行程列表",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "行程名称描述（按行程顺序）"
+              },
+              "pointInfoList": {
+                "type": "array",
+                "description": "行程目标位置点描述",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "行程目标位置点名称"
+                    },
+                    "lon": {
+                      "type": "number",
+                      "description": "行程目标位置点经度"
+                    },
+                    "lat": {
+                      "type": "number",
+                      "description": "行程目标位置点纬度"
+                    },
+                    "poiId": {
+                      "type": "string",
+                      "description": "行程目标位置点POIID"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "lon",
+                    "lat",
+                    "poiId"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "title",
+              "pointInfoList"
+            ]
+          }
+        }
+      },
+      "required": [
+        "orgName",
+        "lineList"
+      ]
+    }
+  },
+  {
+    "name": "maps_around_search",
+    "description": "周边搜，根据用户传入关键词以及坐标location，搜索出radius半径范围的POI",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "keywords": {
+          "type": "string",
+          "description": "搜索关键词"
+        },
+        "location": {
+          "type": "string",
+          "description": "中心点经度纬度"
+        },
+        "radius": {
+          "type": "string",
+          "description": "搜索半径"
+        },
+        "strategy": {
+          "type": "integer",
+          "description": "召回策略，0=默认召回策略，1=优先召回扫街榜POI",
+          "default": 0
+        }
+      },
+      "required": [
+        "keywords",
+        "location"
+      ]
+    }
+  },
+  {
+    "name": "maps_search_detail",
+    "description": "查询关键词搜或者周边搜获取到的POI ID的详细信息",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "关键词搜或者周边搜获取到的POI ID"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    }
+  },
+  {
+    "name": "maps_text_search",
+    "description": "关键字搜索 API 根据用户输入的关键字进行 POI 搜索，并返回相关的信息",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "keywords": {
+          "type": "string",
+          "description": "查询关键字"
+        },
+        "city": {
+          "type": "string",
+          "description": "查询城市"
+        },
+        "citylimit": {
+          "type": "boolean",
+          "default": false,
+          "description": "是否限制城市范围内搜索，默认不限制"
+        }
+      },
+      "required": [
+        "keywords"
+      ]
+    }
+  },
+  {
+    "name": "maps_schema_navi",
+    "description": " Schema唤醒客户端-导航页面，用于根据用户输入终点信息，返回一个拼装好的客户端唤醒URI，用户点击该URI即可唤起对应的客户端APP。唤起客户端后，会自动跳转到导航页面。",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "lon": {
+          "type": "string",
+          "description": "终点经度"
+        },
+        "lat": {
+          "type": "string",
+          "description": "终点纬度"
+        }
+      },
+      "required": [
+        "lon",
+        "lat"
+      ]
+    }
+  },
+  {
+    "name": "maps_schema_take_taxi",
+    "description": "根据用户输入的起点和终点信息，返回一个拼装好的客户端唤醒URI，直接唤起高德地图进行打车。直接展示生成的链接，不需要总结",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "slon": {
+          "type": "string",
+          "description": "起点经度"
+        },
+        "slat": {
+          "type": "string",
+          "description": "起点纬度"
+        },
+        "sname": {
+          "type": "string",
+          "description": "起点名称"
+        },
+        "dlon": {
+          "type": "string",
+          "description": "终点经度"
+        },
+        "dlat": {
+          "type": "string",
+          "description": "终点纬度"
+        },
+        "dname": {
+          "type": "string",
+          "description": "终点名称"
+        }
+      },
+      "required": [
+        "dlon",
+        "dlat",
+        "dname"
+      ]
+    }
+  },
+  {
+    "name": "maps_weather",
+    "description": "根据城市名称或者标准adcode查询指定城市的天气",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "city": {
+          "type": "string",
+          "description": "城市名称或者adcode"
+        }
+      },
+      "required": [
+        "city"
+      ]
+    }
+  },
+  {
+    "name": "get-current-date",
+    "description": "获取当前日期，以上海时区（Asia/Shanghai, UTC+8）为准，返回格式为 \"yyyy-MM-dd\"。主要用于解析用户提到的相对日期（如“明天”、“下周三”），提供准确的日期输入。",
+    "args_schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "get-stations-code-in-city",
+    "description": "通过中文城市名查询该城市 **所有** 火车站的名称及其对应的 `station_code`，结果是一个包含多个车站信息的列表。",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "city": {
+          "type": "string",
+          "description": "中文城市名称，例如：\"北京\", \"上海\""
+        }
+      },
+      "required": [
+        "city"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  {
+    "name": "get-station-code-of-citys",
+    "description": "通过中文城市名查询代表该城市的 `station_code`。",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "citys": {
+          "type": "string",
+          "description": "要查询的城市，比如\"北京\"。若要查询多个城市，请用|分割，比如\"北京|上海\"。"
+        }
+      },
+      "required": [
+        "citys"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  {
+    "name": "get-station-code-by-names",
+    "description": "通过具体的中文车站名查询其 `station_code` 和车站名。",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "stationNames": {
+          "type": "string",
+          "description": "具体的中文车站名称，例如：\"北京南\", \"上海虹桥\"。若要查询多个站点，请用|分割，比如\"北京南|上海虹桥\"。"
+        }
+      },
+      "required": [
+        "stationNames"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  {
+    "name": "get-station-by-telecode",
+    "description": "通过车站的 `station_telecode` 查询车站的详细信息，包括名称、拼音、所属城市等。此接口主要用于在已知 `telecode` 的情况下获取更完整的车站数据，或用于特殊查询及调试目的。一般用户对话流程中较少直接触发。",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "stationTelecode": {
+          "type": "string",
+          "description": "车站的 `station_telecode` (3位字母编码)"
+        }
+      },
+      "required": [
+        "stationTelecode"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  {
+    "name": "get-tickets",
+    "description": "查询12306余票信息。",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "description": "查询日期，格式为 \"yyyy-MM-dd\"。如果用户提供的是相对日期（如“明天”），请务必先调用 `get-current-date` 接口获取当前日期，并计算出目标日期。"
+        },
+        "fromStation": {
+          "type": "string",
+          "description": "出发地的中文名或站点的 `station_code`（可通过 `get-station-code-by-names` 或 `get-station-code-of-citys` 接口查询得到）"
+        },
+        "toStation": {
+          "type": "string",
+          "description": "到达地的中文名或站点的 `station_code`（可通过 `get-station-code-by-names` 或 `get-station-code-of-citys` 接口查询得到）"
+        },
+        "trainFilterFlags": {
+          "type": "string",
+          "pattern": "^[GDZTKOFS]*$",
+          "maxLength": 8,
+          "default": "",
+          "description": "车次筛选条件，默认为空，即不筛选。支持多个标志同时筛选。例如用户说“高铁票”，则应使用 \"G\"。可选标志：[G(高铁/城际),D(动车),Z(直达特快),T(特快),K(快速),O(其他),F(复兴号),S(智能动车组)]"
+        },
+        "earliestStartTime": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 24,
+          "default": 0,
+          "description": "最早出发时间（0-24），默认为0。"
+        },
+        "latestStartTime": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 24,
+          "default": 24,
+          "description": "最迟出发时间（0-24），默认为24。"
+        },
+        "sortFlag": {
+          "type": "string",
+          "default": "",
+          "description": "排序方式，默认为空，即不排序。仅支持单一标识。可选标志：[startTime(出发时间从早到晚), arriveTime(抵达时间从早到晚), duration(历时从短到长)]"
+        },
+        "sortReverse": {
+          "type": "boolean",
+          "default": false,
+          "description": "是否逆向排序结果，默认为false。仅在设置了sortFlag时生效。"
+        },
+        "limitedNum": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0,
+          "description": "返回的余票数量限制，默认为0，即不限制。"
+        },
+        "format": {
+          "type": "string",
+          "pattern": "^(text|csv|json)$",
+          "default": "text",
+          "description": "返回结果格式，默认为text，建议使用text与csv。可选标志：[text, csv, json]"
+        }
+      },
+      "required": [
+        "date",
+        "fromStation",
+        "toStation"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  {
+    "name": "get-interline-tickets",
+    "description": "查询12306中转余票信息。尚且只支持查询前十条。",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "description": "查询日期，格式为 \"yyyy-MM-dd\"。如果用户提供的是相对日期（如“明天”），请务必先调用 `get-current-date` 接口获取当前日期，并计算出目标日期。"
+        },
+        "fromStation": {
+          "type": "string",
+          "description": "出发地的中文名或站点的 `station_code`（可通过 `get-station-code-by-names` 或 `get-station-code-of-citys` 接口查询得到）"
+        },
+        "toStation": {
+          "type": "string",
+          "description": "到达地的中文名或站点的 `station_code`（可通过 `get-station-code-by-names` 或 `get-station-code-of-citys` 接口查询得到）"
+        },
+        "middleStation": {
+          "type": "string",
+          "default": "",
+          "description": "中转地的中文或站点的 `station_code`（可通过 `get-station-code-by-names` 或 `get-station-code-of-citys` 接口查询得到）。该参数可选。"
+        },
+        "showWZ": {
+          "type": "boolean",
+          "default": false,
+          "description": "是否显示无座车，默认不显示无座车。"
+        },
+        "trainFilterFlags": {
+          "type": "string",
+          "pattern": "^[GDZTKOFS]*$",
+          "maxLength": 8,
+          "default": "",
+          "description": "车次筛选条件，默认为空。从以下标志中选取多个条件组合[G(高铁/城际),D(动车),Z(直达特快),T(特快),K(快速),O(其他),F(复兴号),S(智能动车组)]"
+        },
+        "earliestStartTime": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 24,
+          "default": 0,
+          "description": "最早出发时间（0-24），默认为0。"
+        },
+        "latestStartTime": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 24,
+          "default": 24,
+          "description": "最迟出发时间（0-24），默认为24。"
+        },
+        "sortFlag": {
+          "type": "string",
+          "default": "",
+          "description": "排序方式，默认为空，即不排序。仅支持单一标识。可选标志：[startTime(出发时间从早到晚), arriveTime(抵达时间从早到晚), duration(历时从短到长)]"
+        },
+        "sortReverse": {
+          "type": "boolean",
+          "default": false,
+          "description": "是否逆向排序结果，默认为false。仅在设置了sortFlag时生效。"
+        },
+        "limitedNum": {
+          "type": "number",
+          "minimum": 1,
+          "default": 10,
+          "description": "返回的中转余票数量限制，默认为10。"
+        },
+        "format": {
+          "type": "string",
+          "pattern": "^(text|json)$",
+          "default": "text",
+          "description": "返回结果格式，默认为text，建议使用text。可选标志：[text, json]"
+        }
+      },
+      "required": [
+        "date",
+        "fromStation",
+        "toStation"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  {
+    "name": "get-train-route-stations",
+    "description": "查询特定列车车次在指定区间内的途径车站、到站时间、出发时间及停留时间等详细经停信息。当用户询问某趟具体列车的经停站时使用此接口。",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "trainCode": {
+          "type": "string",
+          "description": "要查询的车次 `train_code`，例如\"G1033\"。"
+        },
+        "departDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "description": "列车出发的日期 (格式: yyyy-MM-dd)。如果用户提供的是相对日期，请务必先调用 `get-current-date` 解析。"
+        },
+        "format": {
+          "type": "string",
+          "pattern": "^(text|json)$",
+          "default": "text",
+          "description": "返回结果格式，默认为text，建议使用text。可选标志：[text, json]"
+        }
+      },
+      "required": [
+        "trainCode",
+        "departDate"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  {
+    "name": "searchFlightsByDepArr",
+    "description": "Search direct flights by departure and arrival location plus date. Use depcity and arrcity when the user specifies cities such as BJS or SHA. Use dep and arr when the user specifies exact airports such as PEK or PVG. Provide one departure field and one arrival field, and do not mix city and airport codes for the same side. All codes must be valid IATA 3-letter codes. Date must be in YYYY-MM-DD format. For today's date, use getTodayDate instead of hardcoding.",
+    "args_schema": {
+      "properties": {
+        "date": {
+          "description": "Flight date in YYYY-MM-DD format. IMPORTANT: If the user input contains only month and day, use getTodayDate to determine the year. For today's date, use getTodayDate instead of hardcoding.",
+          "title": "Date",
+          "type": "string"
+        },
+        "dep": {
+          "anyOf": [
+            {
+              "description": "Departure airport IATA 3-letter code (e.g. PEK for Beijing, CAN for Guangzhou)",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dep"
+        },
+        "depcity": {
+          "anyOf": [
+            {
+              "description": "Departure city IATA 3-letter code (e.g. BJS for Beijing, CAN for Guangzhou)",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Depcity"
+        },
+        "arr": {
+          "anyOf": [
+            {
+              "description": "Arrival airport IATA 3-letter code (e.g. SHA for Shanghai, HFE for Hefei)",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Arr"
+        },
+        "arrcity": {
+          "anyOf": [
+            {
+              "description": "Arrival city IATA 3-letter code (e.g. SHA for Shanghai, BJS for Beijing)",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Arrcity"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "description": "Optional. Maximum number of results to return. Omit to return all results.",
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Limit"
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "description": "Optional. Number of results to skip, for fetching the next page. Use next_offset from the previous response. Each page is a separate billed call.",
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Offset"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "description": "Optional. 'summary' returns only the core fields of each result; 'full' returns every field. Defaults to 'full'.",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        }
+      },
+      "required": [
+        "date"
+      ],
+      "title": "searchFlightsByDepArrArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "searchFlightsByNumber",
+    "description": "Search a flight by flight number and date. The flight number must include the airline code, for example MU2157 or CZ3969. dep and arr are optional and should only be provided when the exact airports are known. Date must be in YYYY-MM-DD format. For today's date, use getTodayDate instead of hardcoding.",
+    "args_schema": {
+      "properties": {
+        "fnum": {
+          "description": "Flight number including airline code (e.g. MU2157, CZ3969)",
+          "title": "Fnum",
+          "type": "string"
+        },
+        "date": {
+          "description": "Flight date in YYYY-MM-DD format. IMPORTANT: If the user input contains only month and day, use getTodayDate to determine the year. For today's date, use getTodayDate instead of hardcoding.",
+          "title": "Date",
+          "type": "string"
+        },
+        "dep": {
+          "anyOf": [
+            {
+              "description": "Departure airport IATA 3-letter code (e.g. HFE for Hefei)",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dep"
+        },
+        "arr": {
+          "anyOf": [
+            {
+              "description": "Arrival airport IATA 3-letter code (e.g. CAN for Guangzhou)",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Arr"
+        }
+      },
+      "required": [
+        "fnum",
+        "date"
+      ],
+      "title": "searchFlightsByNumberArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "getFlightTransferInfo",
+    "description": "Search connecting flight options between a departure city and an arrival city on a specific date. Use city IATA 3-letter codes such as BJS, SHA, or LAX. This tool is for transfer or connection itineraries between cities, not for airport weather, airport facilities, or realtime tracking. Date must be in YYYY-MM-DD format. For today's date, use getTodayDate instead of hardcoding.",
+    "args_schema": {
+      "properties": {
+        "depdate": {
+          "description": "Departure date in YYYY-MM-DD format. IMPORTANT: If the user input contains only month and day, use getTodayDate to determine the year. For today's date, use getTodayDate instead of hardcoding.",
+          "title": "Depdate",
+          "type": "string"
+        },
+        "depcity": {
+          "description": "Departure city IATA 3-letter code (e.g. BJS for Beijing, CAN for Guangzhou)",
+          "title": "Depcity",
+          "type": "string"
+        },
+        "arrcity": {
+          "description": "Arrival city IATA 3-letter code (e.g. SHA for Shanghai, LAX for Los Angeles)",
+          "title": "Arrcity",
+          "type": "string"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "description": "Optional. Maximum number of results to return. Omit to return all results.",
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Limit"
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "description": "Optional. Number of results to skip, for fetching the next page. Use next_offset from the previous response. Each page is a separate billed call.",
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Offset"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "description": "Optional. 'summary' returns only the core fields of each result; 'full' returns every field. Defaults to 'full'.",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        }
+      },
+      "required": [
+        "depdate",
+        "depcity",
+        "arrcity"
+      ],
+      "title": "getFlightTransferInfoArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "flightHappinessIndex",
+    "description": "Use this tool when the user wants comfort-focused details for a known flight, such as punctuality, aircraft type, cabin configuration, seat comfort, meals, entertainment, or other onboard experience details. This tool works best when a specific flight number and date are already known. Do not use it for fare search, itinerary recommendation, or raw price comparison.",
+    "args_schema": {
+      "properties": {
+        "fnum": {
+          "description": "Flight number including airline code (e.g. MU2157, CZ3969)",
+          "title": "Fnum",
+          "type": "string"
+        },
+        "date": {
+          "description": "Flight date in YYYY-MM-DD format. IMPORTANT: If the user input contains only month and day, use getTodayDate to determine the year. For today's date, use getTodayDate instead of hardcoding.",
+          "title": "Date",
+          "type": "string"
+        },
+        "dep": {
+          "anyOf": [
+            {
+              "description": "Departure airport IATA 3-letter code (e.g. HFE for Hefei)",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dep"
+        },
+        "arr": {
+          "anyOf": [
+            {
+              "description": "Arrival airport IATA 3-letter code (e.g. CAN for Guangzhou)",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Arr"
+        }
+      },
+      "required": [
+        "fnum",
+        "date"
+      ],
+      "title": "flightHappinessIndexArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "getRealtimeLocationByAnum",
+    "description": "Get realtime flight location by aircraft registration number, also called tail number, such as B2021 or B2022. Use this only when the aircraft registration number is known. If the registration number is unknown, first try to find the flight through searchFlightsByNumber and then use the aircraft registration number from that result.",
+    "args_schema": {
+      "properties": {
+        "anum": {
+          "description": "Aircraft registration number, also called tail number, such as B2021, B2022, or B2023.",
+          "title": "Anum",
+          "type": "string"
+        }
+      },
+      "required": [
+        "anum"
+      ],
+      "title": "getRealtimeLocationByAnumArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "getTodayDate",
+    "description": "Get today's date in local timezone (YYYY-MM-DD format). Use this tool whenever you need today's date - NEVER hardcode dates.",
+    "args_schema": {
+      "properties": {
+        "random_string": {
+          "anyOf": [
+            {
+              "description": "Optional placeholder parameter. Normally omit it.",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Random String"
+        }
+      },
+      "title": "getTodayDateArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "getFutureWeatherByAirport",
+    "description": "Get the 3-day airport weather forecast for today, tomorrow, and the day after tomorrow by airport IATA 3-letter code, such as PEK, SHA, CAN, or HFE.",
+    "args_schema": {
+      "properties": {
+        "airport": {
+          "description": "Airport IATA 3-letter code (e.g. PEK for Beijing, SHA for Shanghai, CAN for Guangzhou, HFE for Hefei)",
+          "title": "Airport",
+          "type": "string"
+        }
+      },
+      "required": [
+        "airport"
+      ],
+      "title": "getFutureWeatherByAirportArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "searchFlightItineraries",
+    "description": "Use this tool when the user wants a concise recommended itinerary summary in natural language. It returns a text-style result that summarizes how many sale flights match, the overall lowest price, the shortest duration, and several recommended options. Use city IATA 3-letter codes only. If the user instead needs structured raw flight pricing data with each flight and cabin price, use getFlightPriceByCities.",
+    "args_schema": {
+      "properties": {
+        "depCityCode": {
+          "description": "Departure city 3-letter code (e.g. BJS for Beijing, SHA for Shanghai, CAN for Guangzhou, HFE for Hefei)",
+          "title": "Depcitycode",
+          "type": "string"
+        },
+        "depDate": {
+          "description": "Departure date in YYYY-MM-DD format, for example 2025-07-04. IMPORTANT: If the user input contains only month and day, use getTodayDate to determine the year. For today's date, use getTodayDate instead of hardcoding.",
+          "title": "Depdate",
+          "type": "string"
+        },
+        "arrCityCode": {
+          "description": "Arrival city 3-letter code (e.g. BJS for Beijing, SHA for Shanghai, CAN for Guangzhou, HFE for Hefei)",
+          "title": "Arrcitycode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "depCityCode",
+        "depDate",
+        "arrCityCode"
+      ],
+      "title": "searchFlightItinerariesArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "getFlightPriceByCities",
+    "description": "Use this tool when the user needs structured raw pricing data. It returns sale flights between two cities as a list of flights, and each flight contains cabin entries with prices. This is better than searchFlightItineraries when the caller needs per-flight, per-cabin price details instead of a natural-language recommendation summary. All city codes must be valid IATA 3-letter codes (e.g. BJS for Beijing, SHA for Shanghai, CAN for Guangzhou, HFE for Hefei).",
+    "args_schema": {
+      "properties": {
+        "dep_city": {
+          "description": "Departure city 3-letter code (e.g. BJS for Beijing, SHA for Shanghai, CAN for Guangzhou, HFE for Hefei)",
+          "title": "Dep City",
+          "type": "string"
+        },
+        "arr_city": {
+          "description": "Arrival city 3-letter code (e.g. BJS for Beijing, SHA for Shanghai, CAN for Guangzhou, HFE for Hefei)",
+          "title": "Arr City",
+          "type": "string"
+        },
+        "dep_date": {
+          "description": "Departure date in YYYY-MM-DD format, for example 2026-04-20. IMPORTANT: If the user input contains only month and day, use getTodayDate to determine the year. For today's date, use getTodayDate instead of hardcoding.",
+          "title": "Dep Date",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dep_city",
+        "arr_city",
+        "dep_date"
+      ],
+      "title": "getFlightPriceByCitiesArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "getHotelDetail",
+    "description": "查询单个酒店实时房型与价格明细（房型、价税、可售状态、退改规则等）。用于用户已选定具体酒店后的二次查价",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "dateParam": {
+          "type": "object",
+          "properties": {
+            "checkInDate": {
+              "type": "string",
+              "description": "入住日期，格式 YYYY-MM-DD。建议传合法未来日期"
+            },
+            "checkOutDate": {
+              "type": "string",
+              "description": "离店日期，格式 YYYY-MM-DD，必须晚于 checkInDate"
+            }
+          },
+          "description": "入离店日期对象"
+        },
+        "filter": {
+          "type": "object",
+          "properties": {
+            "cancelPolicy": {
+              "type": "string",
+              "enum": [
+                "CANCELABLE",
+                "NON_CANCELABLE"
+              ],
+              "description": "取消政策筛选。CANCELABLE：仅可免费取消房型；NON_CANCELABLE：仅不可取消房型。非法值忽略。"
+            },
+            "mealType": {
+              "type": "string",
+              "enum": [
+                "WITH_BREAKFAST",
+                "SINGLE_BREAKFAST",
+                "DOUBLE_BREAKFAST",
+                "NO_MEAL"
+              ],
+              "description": "餐食类别枚举。WITH_BREAKFAST（含早餐，mealAmount>0）/ SINGLE_BREAKFAST（单份早餐，mealAmount=1）/ DOUBLE_BREAKFAST（双份早餐，mealAmount=2）/ NO_MEAL（不含餐食，mealAmount=0）。非法值忽略。"
+            }
+          },
+          "description": "房型筛选条件对象。未传或为空时返回全部房型；多条件 AND 组合。"
+        },
+        "hotelId": {
+          "type": "integer",
+          "format": "int32",
+          "description": "酒店唯一ID。与 name 二选一；若同时传入，优先使用 hotelId（从searchHotels工具获取）"
+        },
+        "name": {
+          "type": "string",
+          "description": "酒店名称（模糊匹配）。仅在没有 hotelId 时使用"
+        },
+        "occupancyParam": {
+          "type": "object",
+          "properties": {
+            "adultCount": {
+              "type": "integer",
+              "format": "int32",
+              "description": "每间房成人数，整数，>=1，默认2"
+            },
+            "childAgeDetails": {
+              "description": "儿童年龄数组，如 [3,5]；长度应与 childCount 一致",
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "int32"
+              }
+            },
+            "childCount": {
+              "type": "integer",
+              "format": "int32",
+              "description": "每间房儿童数，整数，>=0，默认0"
+            },
+            "roomCount": {
+              "type": "integer",
+              "format": "int32",
+              "description": "房间数，整数，>=1，默认1"
+            }
+          },
+          "description": "入住人数与房间数量对象"
+        }
+      }
+    }
+  },
+  {
+    "name": "getHotelSearchTags",
+    "description": "获取酒店搜索元数据（AI Cache），包含可用的标签列表（以当前启用数据为准）。",
+    "args_schema": {
+      "type": "object"
+    }
+  },
+  {
+    "name": "getHotelStaticInfo",
+    "description": "查询酒店的纯静态信息（基础信息、电话、位置、政策、设施、前 5 张图片、特色标签）。支持通过 categories 按需获取指定类别，避免返回内容过大。仅用于酒店咨询介绍；不含实时价格与库存；无需入住日期。",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "categories": {
+          "description": "要查询的类别，可选。传以下一个或多个：basic（名称、英文名、品牌、星级、描述、电话、国家、城市）、location（地址、坐标、商圈）、policy（入住/离店时间、政策说明、其他须知）、facilities（设施名扁平列表）、images（最多 5 张，含 isDefault 主图标记）、tags（特色标签）。传 \"all\" 或不传则返回全部 6 类。",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hotelId": {
+          "type": "integer",
+          "format": "int32",
+          "description": "酒店唯一 ID。hotelId 与 name 至少传一个；两者都传时以 hotelId 为准（可从 searchHotels 工具获取）"
+        },
+        "name": {
+          "type": "string",
+          "description": "酒店名称（模糊匹配）。仅在无 hotelId 时使用"
+        }
+      }
+    }
+  },
+  {
+    "name": "searchHotels",
+    "description": "该工具用于查询全球酒店。根据地点及结构化筛选条件（日期、入住晚数、人数、星级、距离、标签、品牌、预算）返回符合条件的酒店候选列表与最低价格，用于酒店初筛与比选。",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "checkInParam": {
+          "type": "object",
+          "properties": {
+            "adultCount": {
+              "type": "integer",
+              "format": "int32",
+              "description": "每间房入住的成人数量，默认两成人"
+            },
+            "checkInDate": {
+              "type": "string",
+              "description": "入住日期，格式：YYYY-MM-DD，例如：2026-02-01。可不传；未传或早于今天时，自动使用明天；格式错误会返回参数错误"
+            },
+            "stayNights": {
+              "type": "integer",
+              "format": "int32",
+              "description": "入住天数（晚数），可不传，默认 1 晚。最多 28 晚，超出限制将返回参数错误。"
+            }
+          },
+          "description": "入住信息参数，包括入住日期、入住天数和每间房成人数量"
+        },
+        "filterOptions": {
+          "type": "object",
+          "properties": {
+            "distanceInMeter": {
+              "type": "integer",
+              "format": "int32",
+              "description": "直线距离，单位（米），当地点是一个POI位置时生效，生效时默认设定值为2000"
+            },
+            "starRatings": {
+              "description": "酒店星级(0.0-5.0, 梯度为0.5)，默认[0.0, 5.0]以上，例如 [4.5, 5.0]，[0.0, 2.0]",
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            }
+          },
+          "description": "酒店筛选选项，例如酒店星级、每间房成人数、距离等"
+        },
+        "hotelTags": {
+          "type": "object",
+          "properties": {
+            "maxPricePerNight": {
+              "type": "number",
+              "format": "double",
+              "description": "每晚价格上限（人民币，数值）"
+            },
+            "preferredBrands": {
+              "description": "偏好品牌",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "requiredTags": {
+              "description": "必须命中标签（硬约束，未命中应被过滤）",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "酒店筛选标签参数（可选）。当传入此参数时，将直接使用这些标签进行筛选和排序，无需服务端额外解析。包含字段：requiredTags（必须标签）、preferredBrands（偏好品牌）、maxPricePerNight（每晚最高预算）"
+        },
+        "nextPageToken": {
+          "type": "string",
+          "description": "分页游标。仅当获取下一页(换一批)时,原样回传上一页返回的 nextPageToken;首页查询不传。传入有效 Token 时,核心检索条件以 Token 内快照为准。"
+        },
+        "originQuery": {
+          "type": "string",
+          "description": "综合多轮对话，归纳用户的完整住宿/预订意图。"
+        },
+        "place": {
+          "type": "string",
+          "description": "搜索地点关键词/酒店名称。具体酒店直接填入酒店名称；位置或区县需用空格补齐城市，填入 位置 城市；仅查询城市需补齐国家，填入 城市 国家。"
+        },
+        "placeType": {
+          "type": "string",
+          "description": "place 的类型，必须与 place 的实际内容一致。可选值：城市、机场、景点、火车站、地铁站、酒店、区/县、详细地址。"
+        },
+        "size": {
+          "type": "integer",
+          "format": "int32",
+          "description": "返回酒店结果数量，默认5个酒店，最大不超过10个"
+        }
+      },
+      "required": [
+        "originQuery",
+        "place",
+        "placeType"
+      ]
+    }
+  },
+  {
+    "name": "bailian_web_search",
+    "description": "搜索可用于查询百科知识、时事新闻、天气等信息",
+    "args_schema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "description": "user query in the format of string",
+          "title": "Query",
+          "type": "string"
+        },
+        "count": {
+          "default": 5,
+          "description": "number of search results",
+          "title": "Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  }
+]

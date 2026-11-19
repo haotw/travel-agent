@@ -1,0 +1,15 @@
+{
+ "url": "http://localhost:3000/skill-preview/train-multi-segment",
+ "views": {
+  "desktop": {
+   "width": 1440,
+   "height": 900,
+   "navH": 0,
+   "scrollHeight": 900,
+   "screens": 1,
+   "sections": [],
+   "consoleErrors": []
+  }
+ },
+ "at": "2026-11-17T12:25:50.459Z"
+}

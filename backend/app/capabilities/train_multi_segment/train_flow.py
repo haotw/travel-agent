@@ -1,0 +1,229 @@
+"""多段高铁卡片：交通步选高铁时，由这里接上状态机
+
+所有段由代码一次性同时查完，前端用一张卡片让用户把每段都选好，一次提交：
+
+  1. emit_train_skill_ui    手动模式：同时查全部段，把卡片推给前端
+  2. auto_select_train_legs 自动模式：不弹卡片，代码按"有票的里面，耗时 + 价格最好"代选，然后进入住宿步
+  3. apply_train_selection  前端提交卡片：检查一下提交的内容，记下选了哪一班，进入住宿步
+
+注意：全程不比较前一段的到站时间和后一段的发车时间，也不判断换乘时间够不够（用户明确这么要求的）
+"""
+from typing import Any, Optional  # 类型提示
+
+# 公共基座：缓存、取状态、算段号
+from app.capabilities.base import SignatureCache, duration_to_minutes, get_agent_and_state, leg_signature, legs_with_dates
+from app.capabilities.base.transport import (  # 固定流程的几个函数
+    # 查缓存、记选择、发卡片、看步骤
+    cached_payload, chosen_entries, commit_legs, fill_ledger, mode_requested, push_card, step_guard,
+)  # 导入写完了
+from app.capabilities.train_multi_segment.train_agent_tool import (  # 查询和核对
+    build_train_multi_segment_payload,  # 查全部交通段
+    _PAYLOAD_CACHE,  # 提交核对用的缓存
+    ticket_available,  # 判断买不买得到
+    get_cached_payload,  # 读取提交侧校验缓存（查询侧由 build_train_multi_segment_payload 写入）
+    train_score,  # 打分
+    validate_train_submission,  # 提交时核对
+)  # 导入写完了
+from app.capabilities.train_multi_segment.train_skill_schema import (  # 卡片的几个结构
+    TRAIN_MULTI_SEGMENT_SKILL,  # 卡片名字
+    TrainLeg,  # 一段的查询参数
+    TrainMultiSegmentPayload,  # 整张卡片
+    TrainSubmitPayload,  # 提交的内容
+    TrainSubmitResult,  # 提交的结果
+)  # 导入写完了
+from app.utils.logger import app_logger  # 全项目共用的日志对象
+
+# 每一轮都重新推一次卡片，不做"推过就不推"。用户刷新页面后卡片可能不见了，
+# 要是推过就不再推，用户就再也提交不了，交通步卡死。重推不会重复查 12306（有 _SIG_CACHE 缓存），
+# 前端同一种卡片只显示最新的一张，所以界面上看不出重复
+
+# 表单里的交通方式可能是中文，也可能是模型转成的英文，两种都认
+_TRAIN_WORDS = {"train", "高铁", "火车", "动车", "高铁/火车"}
+
+
+def train_mode_requested(state: dict) -> bool:  # 这次是不是走高铁
+    """这次交通是不是走高铁卡片
+
+    表单勾了高铁、或者已经选定了高铁，就走高铁。
+    一种认得的方式都没有时（没勾，或者勾的是"大巴"这种认不出来的）也按高铁走：
+    交通步只有卡片这一条路，总得有一种卡片接手，不然没人去查真实班次
+    """
+    if mode_requested(state, "train", _TRAIN_WORDS):  # 勾了高铁或已选定高铁
+        return True  # 就是
+    # 航班、自驾的包反过来也要 import 这个文件，所以放在函数里 import，免得循环导入
+    from app.capabilities.flight_multi_segment.flight_flow import flight_mode_requested
+    from app.capabilities.driving_multi_segment.driving_flow import driving_mode_requested  # 放函数里 import，免得循环导入
+    return not (flight_mode_requested(state) or driving_mode_requested(state))  # 航班和自驾都没选，也按高铁走
+
+
+def multi_leg_train(state: dict) -> bool:  # 要不要发高铁卡片：走高铁而且至少有一段交通
+    """要不要发高铁卡片：走高铁，而且至少有一段交通（0 段是本地游玩，执行器会直接跳过交通步）"""
+    return train_mode_requested(state) and len(_legs_with_dates(state)) >= 1  # 两个条件都要满足
+
+
+def _legs_with_dates(state: dict) -> list[TrainLeg]:  # 把交通段转成高铁的查询参数
+    """每一段和这一段哪天坐（日期怎么算见 base.legs_with_dates，这里只是包成 TrainLeg）"""
+    # 每段一个 TrainLeg
+    return [TrainLeg(from_=frm, to=to, travel_date=day) for frm, to, day in legs_with_dates(state)]
+
+
+def _fmt_option(opt: Any) -> str:  # 把一个候选写成一行文字
+    """把一趟车写成一行文字，比如 "G1 09:00-13:28 二等座553元"，行程步直接拿来用"""
+    price = f"{opt.price:g}"  # :g 去掉多余的小数点
+    return f"{opt.trainNo} {opt.startTime}-{opt.endTime} {opt.seatType}{price}元"  # 车次、时刻、座位、票价
+
+async def emit_train_skill_ui(  # 把高铁卡片推给前端
+    stream: Any, conversation_id: str, state: dict  # 事件流、会话 id、当前状态
+) -> tuple[Optional[TrainMultiSegmentPayload], str]:  # 返回卡片和状态
+    """手动模式：同时查全部段，把卡片推给前端
+
+    返回 (payload, status)，调用方按 status 决定回复写什么：
+      pushed    已经推了卡片
+      empty     每段都没查到车，没推卡片（要老实告诉用户）
+      skipped   这次不走高铁卡片（没选高铁，或者 0 段）
+    """
+    if not train_mode_requested(state):  # 没走高铁
+        return None, "skipped"  # 跳过
+    legs = _legs_with_dates(state)  # 取交通段
+    if len(legs) < 1:                        # 0 段（出发地就是目的地）不推空卡片
+        return None, "skipped"  # 没有交通段，跳过
+    payload = await _payload_for(conversation_id, legs)  # 查数据，优先用缓存
+    # 每段都没车就不推：推一张空卡片没有意义
+    if not any(seg.train_list for seg in payload.segments):
+        app_logger.warning("⚠️ 交通步多段班次全部为空，本次不下发选择卡片（避免空卡片）")  # 记一条
+        return None, "empty"  # 每段都没车就不推卡片
+    push_card(stream, TRAIN_MULTI_SEGMENT_SKILL, payload,  # 推卡片
+              f"🚄 已下发多段高铁选择卡片：{len(payload.segments)} 段"  # 日志文字
+              f"（各段候选 {[len(s.train_list) for s in payload.segments]}）")  # 每段几个候选
+    return payload, "pushed"  # 告诉执行器推出去了
+
+
+def build_lead_text(payload: Optional[TrainMultiSegmentPayload]) -> str:  # 卡片上面那句话
+    """卡片上面那句提示，固定的话，不让模型自己写"""
+    n = len(payload.segments) if payload else 0  # 有几段
+    # 告诉用户查到了
+    return (f"已为您**并行查询**到全部 {n} 段高铁的真实班次（段与段同时查询，未做先后校验）。"
+            f"请在下方卡片中依次选定每一段车次，确认无误后一次提交。\n")  # 请用户选好再提交
+
+
+# 同一个会话、同一批段，后面几轮直接用查过的结果，不再重复查 12306
+_SIG_CACHE: SignatureCache[TrainMultiSegmentPayload] = SignatureCache("train")
+
+
+def _all_have_options(payload: TrainMultiSegmentPayload) -> bool:  # 每段都有候选才算完整
+    """高铁的结果每一段都查到车才缓存。某段偶尔没查到就不缓存，下一轮会重新查"""
+    return all(seg.train_list for seg in payload.segments)  # 一段都不能空
+
+
+# 查数据，优先用缓存
+async def _payload_for(conversation_id: str, legs: list[TrainLeg]) -> TrainMultiSegmentPayload:
+    """同一会话同一批段只查一次 12306：缓存里有就直接用，没有就同时查全部段"""
+    return await cached_payload(  # 走公共的缓存流程
+        _SIG_CACHE, _PAYLOAD_CACHE, conversation_id, leg_signature(legs),  # 两个缓存、会话 id、路线签名
+        # 没命中就真的去查；查完判断值不值得存
+        lambda: build_train_multi_segment_payload(legs, cache_key=conversation_id), _all_have_options,
+    )  # 调用写完了
+
+
+def _pick_best(options: list[Any], role: str = "out", seed: int = 0) -> Optional[Any]:  # 代码代选一个车次
+    """自动模式挑一趟：在买得到票的车里，按综合分（历时 + 票价/10）加出发时段挑（见 base/selection.py）
+
+    role：这一段是去程、中间段还是返程；seed：随机种子（会话 id + 段号算的，同一段每次挑的一样）
+    """
+    from app.capabilities.base.selection import pick  # 放函数里 import
+    # 买不买得到用 ticket_available 判断（候补也算能买）。一趟都买不到就返回 None，
+    # 不能硬挑一趟买不到的车，再告诉用户"已经选好了"
+    avail = [o for o in options if ticket_available(o.ticketStatus)]
+    return pick(avail, lambda o: o.startTime,  # 只在买得到的车里挑
+                # 打分和段的类型、种子
+                lambda o: train_score(duration_to_minutes(o.duration), float(o.price)), role, seed)
+
+
+async def auto_select_train_legs(conversation_id: str, state: dict) -> list[str]:  # 全程交给 AI 时由代码选好各段
+    """自动模式：不弹卡片，代码把每段都选好，然后进入住宿步
+
+    返回每段选中的文字；返回空列表表示没选全、没往下走
+    """
+    legs = _legs_with_dates(state)  # 取交通段
+    if not legs:  # 没有交通段
+        return []  # 返回空列表
+    payload = await _payload_for(conversation_id, legs)  # 查数据，优先用缓存
+    from app.capabilities.base.selection import leg_role, seed_of  # 放函数里 import
+    n = len(payload.segments)  # 一共几段
+    # 每段代选一个，种子由会话和段号算
+    picks = [_pick_best(list(seg.train_list), leg_role(i, n), seed_of(conversation_id, seg.segment_id, seg.date))
+             for i, seg in enumerate(payload.segments)]  # 每一段
+    # 某段没有能买的车就记 None，后面看到段数不够就不往下走
+    ledger = fill_ledger(legs, [(_fmt_option(b), b.price) if b else None for b in picks])
+    if len(ledger.selections) != len(legs):  # 有段没选上
+        # 记一条
+        app_logger.warning(f"⚠️ 自动模式代选不完整（{len(ledger.selections)}/{len(legs)} 段有候选），本轮不推进")
+        return []  # 这一轮不推进，不能硬选一趟买不到的
+    await commit_legs(conversation_id, "train", ledger)  # 写进状态，进入住宿步
+    # 记一条
+    app_logger.info(f"✅ 自动模式已代选 {len(legs)} 段高铁（耗时+价格+出发时段），推进到住宿步")
+    return ledger.texts  # 返回每段的文字
+
+
+async def advance_zero_leg(conversation_id: str) -> bool:  # 本地游玩：没有交通，直接跳到住宿步
+    """本地游玩（出发地就是目的地）没有城际交通：代码直接把步骤推到住宿步，不让模型在交通步空转、编车次"""
+    agent, config, _ = await get_agent_and_state(conversation_id)  # 取 Agent 和状态
+    try:  # 写状态可能失败
+        # selected_transport 必须写上：住宿步、行程步都要求它有值，缺了下一轮就报错。
+        # 写 "local"，意思就是没有城际交通
+        await agent.aupdate_state(config, {
+            "current_step": "accommodation_planning",  # 进入住宿步
+            "selected_transport": "local",  # 交通方式记成 local，后面的 requires 要它有值
+            "selected_transport_legs": [],  # 没有交通段
+            # 清掉旧票价：用户可能之前选过别的交通又回退了
+            "leg_prices": {},
+        })  # 状态更新写完了
+        app_logger.info("🚕 零段直通：无城际交通段（出发地=目的地），已由代码推进至住宿步")  # 记一条
+        return True  # 成功
+    except Exception as exc:  # 写失败了
+        app_logger.warning(f"⚠️ 零段直通推进失败（不影响流程继续）：{exc}")  # 记一条
+        return False  # 失败不影响流程继续
+
+
+_LEG_UNAVAILABLE = "实时班次暂不可用（可现场购票/改期）"  # 查不到车时写的说明
+
+
+async def apply_train_selection(  # 处理高铁卡片的提交
+    conversation_id: str, payload: TrainSubmitPayload  # 会话 id 和用户提交的内容
+) -> TrainSubmitResult:  # 返回提交结果
+    """前端提交卡片：检查提交的内容，记下每段选了哪一班，进入住宿步（不检查换乘时间）"""
+    result = validate_train_submission(payload, cache_key=conversation_id)  # 先核对提交的内容
+    if not result.ok:  # 不合法
+        return result  # 直接返回错误
+    agent, config, state = await get_agent_and_state(conversation_id)  # 取 Agent 和状态
+    done = step_guard(state, TrainSubmitResult, payload, "车次")     # 不在交通步：要么当成功返回，要么拒绝
+    if done:  # 已经提交过，或者步骤不对
+        return done  # 直接返回
+    legs = _legs_with_dates(state)  # 取交通段
+    entries = chosen_entries(legs, get_cached_payload(conversation_id), payload,  # 把选择对回候选
+                             lambda seg: seg.train_list, _fmt_option, _LEG_UNAVAILABLE)  # 取候选列表和格式化的函数
+    ledger = fill_ledger(legs, entries)  # 整理成三份记录
+    if not legs or len(ledger.selections) != len(legs):  # 有段没对上
+        return TrainSubmitResult(  # 返回错误
+            ok=False, code="INCOMPLETE",  # 结果码
+            # 提示语
+            msg=f"提交的车次未能覆盖全部行程段（应 {len(legs)} 段，匹配 {len(ledger.selections)} 段），"
+                f"请在卡片里重新选择后提交",  # 提示语接上一行
+        )  # 返回写完了
+    await commit_legs(conversation_id, "train", ledger, (agent, config))  # 写进状态，进入住宿步
+    app_logger.info(f"✅ 多段高铁已提交并落库：{len(legs)} 段，推进到住宿步")  # 记一条
+    return TrainSubmitResult(  # 返回成功
+        ok=True, code="OK",  # 结果码
+        msg=f"已确认 {len(legs)} 段高铁车次，继续为您规划住宿与行程",  # 提示语
+        accepted=list(payload.segments),  # 确认下来的内容
+        texts=ledger.texts,  # 把每段选的车次带回去，接口那边用它接着跑住宿步
+    )  # 返回写完了
+
+__all__ = [  # 对外公开的名字
+    "train_mode_requested",  # 是不是走高铁
+    "multi_leg_train",  # 要不要发卡片
+    "emit_train_skill_ui",  # 推卡片
+    "auto_select_train_legs",  # 代选
+    "apply_train_selection",  # 处理提交
+    "build_lead_text",  # 卡片上面那句话
+]  # 列表写完了

@@ -1,0 +1,15 @@
+{
+  "scenario": "weather_normal",
+  "expect_data": true,
+  "tool": "get_weather_forecast",
+  "args": {
+    "city": "上海"
+  },
+  "content": [
+    {
+      "type": "text",
+      "text": "{\n  \"city\": \"上海市\",\n  \"adcode\": \"310000\",\n  \"province\": \"上海\",\n  \"reporttime\": \"2026-11-05 01:01:14\",\n  \"casts\": [\n    {\n      \"date\": \"2026-11-05\",\n      \"week\": \"4\",\n      \"dayweather\": \"阴\",\n      \"nightweather\": \"阴\",\n      \"daytemp\": \"20\",\n      \"nighttemp\": \"14\",\n      \"daywind\": \"西北\",\n      \"nightwind\": \"西北\",\n      \"daypower\": \"1-3\",\n      \"nightpower\": \"1-3\",\n      \"daytemp_float\": \"20.0\",\n      \"nighttemp_float\": \"14.0\"\n    },\n    {\n      \"date\": \"2026-11-06\",\n      \"week\": \"5\",\n      \"dayweather\": \"阴\",\n      \"nightweather\": \"多云\",\n      \"daytemp\": \"20\",\n      \"nighttemp\": \"14\",\n      \"daywind\": \"东北\",\n      \"nightwind\": \"东北\",\n      \"daypower\": \"1-3\",\n      \"nightpower\": \"1-3\",\n      \"daytemp_float\": \"20.0\",\n      \"nighttemp_float\": \"14.0\"\n    },\n    {\n      \"date\": \"2026-11-07\",\n      \"week\": \"6\",\n      \"dayweather\": \"阴\",\n      \"nightweather\": \"小雨\",\n      \"daytemp\": \"18\",\n      \"nighttemp\": \"14\",\n      \"daywind\": \"东\",\n      \"nightwind\": \"东\",\n      \"daypower\": \"1-3\",\n      \"nightpower\": \"1-3\",\n      \"daytemp_float\": \"18.0\",\n      \"nighttemp_float\": \"14.0\"\n    },\n    {\n      \"date\": \"2026-11-08\",\n      \"week\": \"7\",\n      \"dayweather\": \"小雨\",\n      \"nightweather\": \"小雨\",\n      \"daytemp\": \"18\",\n      \"nighttemp\": \"13\",\n      \"daywind\": \"东\",\n      \"nightwind\": \"东\",\n      \"daypower\": \"1-3\",\n      \"nightpower\": \"1-3\",\n      \"daytemp_float\": \"18.0\",\n      \"nighttemp_float\": \"13.0\"\n    }\n  ]\n}",
+      "id": "lc_6e217b20-4f1e-4a48-8b4d-c69d8041dd10"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "scenario": "driving_normal",
+  "expect_data": true,
+  "tool": "maps_direction_driving",
+  "args": {
+    "origin": "116.407,39.904",
+    "destination": "117.190,39.125"
+  },
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"origin\":\"116.407,39.904\",\"destination\":\"117.190,39.125\",\"paths\":[{\"path\":\"\",\"distance\":\"126006\",\"duration\":\"6707\",\"steps\":[{\"instruction\":\"沿正义路向北行驶427米右转\",\"road\":\"正义路\",\"distance\":\"427\",\"orientation\":\"北\",\"duration\":\"57\"},{\"instruction\":\"沿东长安街途径建国门内大街、建国门外大街向东行驶4.3千米靠左沿主路行驶\",\"road\":\"东长安街\",\"distance\":\"4306\",\"orientation\":\"东\",\"duration\":\"457\"},{\"instruction\":\"沿建国门外大街途径建国路、京通快速路向东行驶7.0千米向右前方行驶进入中间岔道\",\"road\":\"建国门外大街\",\"distance\":\"6953\",\"orientation\":\"东\",\"duration\":\"349\"},{\"instruction\":\"沿远通桥向东行驶208米向右前方行驶\",\"road\":\"远通桥\",\"distance\":\"208\",\"orientation\":\"东\",\"duration\":\"18\"},{\"instruction\":\"沿远通桥途径S50东五环、观音堂桥向南行驶6.6千米向右前方行驶进入匝道\",\"road\":\"远通桥\",\"distance\":\"6616\",\"orientation\":\"南\",\"duration\":\"319\"},{\"instruction\":\"沿化工桥途径S15京津高速、马家湾桥向东南行驶6.2千米减速行驶到达收费站\",\"road\":\"化工桥\",\"distance\":\"6195\",\"orientation\":\"东南\",\"duration\":\"324\"},{\"instruction\":\"沿S15京津高速向东南行驶132米靠左\",\"road\":\"S15京津高速\",\"distance\":\"132\",\"orientation\":\"东南\",\"duration\":\"18\"},{\"instruction\":\"沿S15京津高速途径样田桥、牛堡屯一桥、南堤寺二桥、德仁务一桥、德仁务二桥、永乐店一桥、兴隆桥、S30京津高速、王河公路桥、凤河西支桥、新碱东路桥、南东公路桥、京津公路桥、龙凤新河桥向东南行驶66.7千米向右前方行驶进入匝道\",\"road\":\"S15京津高速\",\"distance\":\"66687\",\"orientation\":\"东南\",\"duration\":\"2727\"},{\"instruction\":\"沿S30京津高速出口途径京津快速向南行驶5.4千米减速行驶到达收费站\",\"road\":\"S30京津高速出口\",\"distance\":\"5363\",\"orientation\":\"南\",\"duration\":\"251\"},{\"instruction\":\"沿京津快速途径南北辛庄桥、京津公路、引河桥、京津路、北运河桥、丁字沽北大街、丁字沽南大街、红桥北大街、河北大街、北门外大街、城厢中路向南行驶25.1千米右转\",\"road\":\"京津快速\",\"distance\":\"25069\",\"orientation\":\"南\",\"duration\":\"1561\"},{\"instruction\":\"沿城厢中路向西南行驶136米左转\",\"road\":\"城厢中路\",\"distance\":\"136\",\"orientation\":\"西南\",\"duration\":\"26\"},{\"instruction\":\"沿城厢中路向南行驶552米向左前方行驶\",\"road\":\"城厢中路\",\"distance\":\"552\",\"orientation\":\"南\",\"duration\":\"58\"},{\"instruction\":\"沿城厢中路途径南城街向东南行驶109米右转\",\"road\":\"城厢中路\",\"distance\":\"109\",\"orientation\":\"东南\",\"duration\":\"11\"},{\"instruction\":\"沿城厢中路途径南门外大街向南行驶1.9千米左转进入主路\",\"road\":\"城厢中路\",\"distance\":\"1922\",\"orientation\":\"南\",\"duration\":\"297\"},{\"instruction\":\"沿南京路向东行驶640米左转\",\"road\":\"南京路\",\"distance\":\"640\",\"orientation\":\"东\",\"duration\":\"88\"},{\"instruction\":\"沿鞍山道向东北行驶580米左转\",\"road\":\"鞍山道\",\"distance\":\"580\",\"orientation\":\"东北\",\"duration\":\"101\"},{\"instruction\":\"沿山西路向西北行驶62米左转\",\"road\":\"山西路\",\"distance\":\"62\",\"orientation\":\"西北\",\"duration\":\"27\"},{\"instruction\":\"向西南行驶49米到达目的地\",\"road\":\"\",\"distance\":\"49\",\"orientation\":\"西南\",\"duration\":\"18\"}]}]}",
+      "id": "lc_8c294b07-20a7-48a2-8d0f-df27fe12f09b"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "scenario": "weather_unknown_city",
+  "expect_data": false,
+  "tool": "get_weather_forecast",
+  "args": {
+    "city": "不存在市"
+  },
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"error\": \"无法解析城市: 不存在市，请用更规范的名称（如 '福州市'）\"}",
+      "id": "lc_28e234dc-c0ca-49aa-870b-1250aa152e31"
+    }
+  ]
+}

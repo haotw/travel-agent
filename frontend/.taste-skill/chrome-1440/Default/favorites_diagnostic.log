@@ -1,0 +1,134 @@
+2026-11-17 11:30:03.407: [INFO] CurrentProfilePath: E:\workplace\py-houduan\knowgo_travel_agent_web\.taste-skill\chrome-1440\Default
+2026-11-17 11:30:03.407: [INFO] Profiles total count: 1
+2026-11-17 11:30:03.407: [INFO] Profile: name=用户配置 1 path=E:\workplace\py-houduan\knowgo_travel_agent_web\.taste-skill\chrome-1440\Default lastActive=null
+2026-11-17 11:30:03.407: [INFO] LastUsedProfileDir: E:\workplace\py-houduan\knowgo_travel_agent_web\.taste-skill\chrome-1440\Default
+2026-11-17 11:30:03.407: [INFO] VisibilityChanged: 0
+2026-11-17 11:30:03.434: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 11:30:03.435: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 11:30:03.435: [INFO] OnDoneLoading sync enabled: 0
+2026-11-17 11:30:03.435: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-11-17 11:30:03.435: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-11-17 11:30:03.435: [INFO] BookmarksSnapshot Startup total=2 bar=2 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-11-17 11:30:03.440: [INFO] RecordSyncInitDuration has_sync_been_enabled: 0 state: 0
+2026-11-17 11:30:04.952: [INFO] RecordSyncInitDuration has_sync_been_enabled: 0 state: 0
+2026-11-17 11:30:04.956: [INFO] RecordSyncInitDuration has_sync_been_enabled: 0 state: 3
+2026-11-17 11:30:04.960: [INFO] Primary account changed.
+2026-11-17 11:30:04.960: [INFO] OnPrimaryAccountChanged PrimaryAccountChangeEvent::Type::kSet
+2026-11-17 11:30:04.975: [INFO] RecordSyncInitDuration has_sync_been_enabled: 0 state: 3
+2026-11-17 11:30:05.012: [INFO] RecordSyncInitDuration has_sync_been_enabled: 0 state: 3
+2026-11-17 11:30:13.782: [INFO] BookmarksSnapshot Shutdown total=2 bar=2 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-11-17 12:10:02.834: [INFO] CurrentProfilePath: E:\workplace\py-houduan\knowgo_travel_agent_web\.taste-skill\chrome-1440\Default
+2026-11-17 12:10:02.834: [INFO] Profiles total count: 1
+2026-11-17 12:10:02.834: [INFO] Profile: name=个人 path=E:\workplace\py-houduan\knowgo_travel_agent_web\.taste-skill\chrome-1440\Default lastActive=2026-11-17T11:30:03.419Z
+2026-11-17 12:10:02.834: [INFO] LastUsedProfileDir: E:\workplace\py-houduan\knowgo_travel_agent_web\.taste-skill\chrome-1440\Default
+2026-11-17 12:10:02.834: [INFO] MostRecentlyActiveProfile: name=个人 path=E:\workplace\py-houduan\knowgo_travel_agent_web\.taste-skill\chrome-1440\Default lastActive=2026-11-17T11:30:03.419Z
+2026-11-17 12:10:02.834: [INFO] VisibilityChanged: 0
+2026-11-17 12:10:02.884: [INFO] OnDoneLoading sync enabled: 1
+2026-11-17 12:10:02.884: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-11-17 12:10:02.884: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-11-17 12:10:02.884: [INFO] BookmarksSnapshot Startup total=2 bar=2 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-11-17 12:10:15.558: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.558: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.559: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.559: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.559: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.559: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.560: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.560: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.560: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.560: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.560: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.561: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.561: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.561: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.562: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.562: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.562: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.562: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.563: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.563: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.564: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.564: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.564: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.565: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.565: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.565: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.565: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.566: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.566: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.566: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.566: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.566: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.567: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.567: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.567: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.567: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.568: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.568: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.568: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.568: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.568: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.569: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.569: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.569: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.569: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.569: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.569: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.570: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.570: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.570: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.570: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.570: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.571: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.571: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.571: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.571: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.571: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.572: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.572: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.572: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.572: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.572: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.573: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.573: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.573: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.573: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.574: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.574: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.574: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.574: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.574: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.575: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.575: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.575: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.575: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.575: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.576: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.576: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.576: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.576: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.577: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.577: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.577: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.577: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.577: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.577: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.578: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.578: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.578: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.578: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.579: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.579: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.579: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.579: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.579: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.579: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.580: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.580: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.580: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.580: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.580: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.581: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:15.581: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:10:16.113: [INFO] Sync initialization duration: 13093ms
+2026-11-17 12:10:17.506: [INFO] BookmarksSnapshot Shutdown total=99 bar=14 other=3 mobile=0 showBar=0 showBarNTP=1

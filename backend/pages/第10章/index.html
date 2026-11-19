@@ -1,0 +1,170 @@
+<!DOCTYPE html>  <!-- 声明这是 HTML5 页面 -->
+<html lang="zh-CN">  <!-- 页面根元素，lang 标明是中文 -->
+<head>  <!-- 页面头部：放配置，不显示 -->
+<meta charset="utf-8">  <!-- 页面编码用 UTF-8，中文才不乱码 -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">  <!-- 手机上按屏幕宽度显示 -->
+<title>第 10 站 · 行程清单查看器｜途灵 RouteMind 课程成果页</title>  <!-- 浏览器标签页上的标题 -->
+<style>  /* 下面都是这个页面的样式，写在一个文件里，不用引外部文件 */
+  :root {  /* :root 的样式 */
+    --paper: #EEF2EE; --surface: #F9FBF8; --ink: #1B2433; --muted: #5B6878; --rule: #CBD4CD;  /* 这一行换一组颜色变量 */
+    --line: #0F6E6A; --line-soft: #D3E8E4; --signal: #C8402F; --amber: #9A6700; --amber-soft: #F6E7C2; --code-bg: #E3E9E4;  /* 这一行换一组颜色变量 */
+    --serif: "Songti SC", "STSong", "Noto Serif CJK SC", serif;  /* 变量 --serif：标题字体 */
+    --sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;  /* 变量 --sans：正文字体 */
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, Menlo, monospace;  /* 变量 --mono：代码字体 */
+    color-scheme: light;  /* 告诉浏览器用浅色还是深色控件 */
+  }  /* 这条样式结束 */
+  @media (prefers-color-scheme: dark) {  /* 系统是深色模式时，换一组颜色 */
+    :root { --paper: #0E1623; --surface: #152033; --ink: #E5EBE7; --muted: #97A4B3; --rule: #2A384D; --line: #45B8AE;  /* 样式接上一行 */
+            --line-soft: #173A3A; --signal: #FF6B57; --amber: #E9B949; --amber-soft: #3A3018; --code-bg: #0B1220; color-scheme: dark; }  /* 这一行换一组颜色变量 */
+  }  /* 这条样式结束 */
+  :root { box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }  /* :root 的样式：宽高包含内边距和边框、上内边距、下内边距 */
+  * { box-sizing: border-box; }  /* * 的样式：宽高包含内边距和边框 */
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.7 var(--sans); }  /* body 的样式：外边距、背景、文字颜色 */
+  main, header .wrap, footer { max-width: 1100px; margin: 0 auto; padding: 0 20px; }  /* main, header .wrap, … 的样式：最大宽度、外边距、内边距 */
+  h1, h2, h3 { font-family: var(--serif); }  /* h1, h2, h3 的样式：字体 */
+  h1 { font-size: 26px; margin: 0 0 6px; } h2 { font-size: 20px; margin: 22px 0 8px; } h3 { font-size: 15px; margin: 10px 0 6px; }  /* h1 的样式：字号、外边距、} h2 { font-size */
+  header { border-bottom: 1px solid var(--rule); background: var(--surface); padding: 20px 0 16px; }  /* header 的样式：下边框、背景、内边距 */
+  .lede { color: var(--muted); font-size: 14px; max-width: 780px; margin: 4px 0; }  /* .lede 的样式：文字颜色、字号、最大宽度 */
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0; padding: 12px;  /* 样式接上一行 */
+         border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); }  /* 边框、圆角、背景 */
+  input, button { font: inherit; font-size: 14px; padding: 6px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); color: var(--ink); }  /* input, button 的样式：字体、字号、内边距 */
+  button { cursor: pointer; border-color: var(--line); color: var(--line); background: var(--line-soft); }  /* button 的样式：鼠标样式、边框颜色、文字颜色 */
+  .status { margin-left: auto; font-size: 13px; color: var(--muted); }  /* .status 的样式：左外边距、字号、文字颜色 */
+  .status.offline { color: var(--amber); } .status.error { color: var(--signal); }  /* .status.offline 的样式：文字颜色、} .status.error { color */
+  .audit { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--rule); background: var(--surface); font-size: 14px; }  /* .audit 的样式：内边距、圆角、边框 */
+  .audit.ok { border-color: var(--line); } .audit.bad { border-color: var(--signal); color: var(--signal); }  /* .audit.ok 的样式：边框颜色、} .audit.bad { border-color、文字颜色 */
+  .day { margin: 14px 0; padding: 12px; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); }  /* .day 的样式：外边距、内边距、边框 */
+  .slot { margin: 8px 0; }  /* .slot 的样式：外边距 */
+  .spots { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }  /* .spots 的样式：布局方式、网格分几列、子元素间距 */
+  .spot { border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; background: var(--paper); }  /* .spot 的样式：边框、圆角、内容超出怎么办 */
+  .spot img { display: block; width: 100%; height: 120px; object-fit: cover; background: var(--code-bg); }  /* .spot img 的样式：布局方式、宽度、高度 */
+  .spot .noimg { height: 120px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; background: var(--code-bg); }  /* .spot .noimg 的样式：高度、布局方式、交叉轴对齐 */
+  .spot .body { padding: 8px; font-size: 13px; }  /* .spot .body 的样式：内边距、字号 */
+  .spot .name { font-weight: 700; }  /* .spot .name 的样式：字重 */
+  .tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 999px; margin-top: 4px; border: 1px solid var(--rule); color: var(--muted); }  /* .tag 的样式：布局方式、字号、内边距 */
+  .tag.proxy { border-color: var(--line); color: var(--line); } .tag.leak { border-color: var(--signal); color: var(--signal); }  /* .tag.proxy 的样式：边框颜色、文字颜色、} .tag.leak { border-color */
+  .route { font-family: var(--mono); font-size: 12px; color: var(--muted); }  /* .route 的样式：字体、字号、文字颜色 */
+  pre { background: var(--code-bg); padding: 8px; border-radius: 8px; overflow-x: auto; font-family: var(--mono); font-size: 12px; max-height: 260px; }  /* pre 的样式：背景、内边距、圆角 */
+  .hint { font-size: 13px; color: var(--muted); }  /* .hint 的样式：字号、文字颜色 */
+  footer { color: var(--muted); font-size: 13px; padding: 22px 20px 40px; }  /* footer 的样式：文字颜色、字号、内边距 */
+</style>  <!-- 样式结束 -->
+</head>  <!-- 页面头部：放配置，不显示结束 -->
+<body>  <!-- 页面主体，显示的内容都在这 -->
+<header>  <!-- 页面头部区域 -->
+  <div class="wrap">  <!-- 一个容器，样式类 wrap -->
+    <h1>第 10 站 · 行程清单查看器</h1>  <!-- 大标题：第 10 站 · 行程清单查看器 -->
+    <p class="lede">按清单 id 取一份行程清单，按天、按时段渲染景点和封面图；再把每张图片的地址扫一遍——代理地址打青绿标签，地址里只要出现 key 就打红色标签。</p>  <!-- 一段说明文字，样式类 lede -->
+  </div>  <!-- 一个容器结束 -->
+</header>  <!-- 页面头部区域结束 -->
+
+<main>  <!-- 页面主要内容 -->
+  <div class="bar">  <!-- 一个容器，样式类 bar -->
+    <input id="username" placeholder="用户名"> <input id="password" type="password" placeholder="密码">  <!-- 输入框：用户名 -->
+    <button id="login">登录 / 注册</button>  <!-- 按钮：登录 / 注册 -->
+    <input id="planId" placeholder="清单 id（聊天里 itinerary_plans 帧的 id）" style="flex:1; min-width:260px;">  <!-- 输入框：清单 id（聊天里 itin… -->
+    <button id="load">加载清单</button>  <!-- 按钮：加载清单 -->
+    <span class="status" id="status">未连接</span>  <!-- 行内小块，脚本按 id=status 找它 -->
+  </div>  <!-- 一个容器结束 -->
+  <p class="hint">清单 id 从哪来：在第 9 章的成果页里走完一遍规划，最后会推一帧 <code>role=itinerary_plans</code>，内容里的 <code>id</code> 就是。也可以不登录直接点"加载清单"，看离线样例。</p>  <!-- 一段说明文字，样式类 hint -->
+
+  <div id="audit" class="audit">还没有加载清单。</div>  <!-- 一个容器，脚本按 id=audit 找它 -->
+  <h2 id="title"></h2>  <!-- 小节标题： -->
+  <div id="days"></div>  <!-- 一个容器，脚本按 id=days 找它 -->
+
+  <h2>原始数据</h2>  <!-- 小节标题：原始数据 -->
+  <pre id="raw">—</pre>  <!-- 原样显示的文本块，脚本按 id=raw 找它 -->
+</main>  <!-- 页面主要内容结束 -->
+
+<footer>页面不保存任何密钥，只和本机 <code>127.0.0.1:8000</code> 说话；后端没起或没登录时显示离线样例，样例数据取自本章演示脚本。</footer>  <!-- 页面底部说明 -->
+
+<script>  // 下面都是页面脚本，不引框架，直接操作 DOM
+const API = "http://127.0.0.1:8000/api/v1";  // 常量 API：后端接口的前缀
+const ORIGIN = "http://127.0.0.1:8000";  // 算出 ORIGIN
+const $ = (id) => document.getElementById(id);  // 小函数 $：按 id 取元素的简写
+let token = "";  // token 初始值是 ""
+
+const SAMPLE = {  // 常量 SAMPLE：离线样例数据
+  title: "上海·天津 2 日行程",  // title 这一项
+  itinerary_list: [  // itinerary_list：内容在下面
+    { id: "a1", day: "第1天", route_polylines: [[31.24, 121.49, 31.23, 121.49]], itinerary: [  // 一条数据
+      { time: "上午", scenic_spots_list: [{ toponym: "外滩", toponym_desc: "09:00 「外滩」沿江步行到外白渡桥，免费，建议停留 2 小时", toponym_image: "https://img.example.com/bund.jpg", toponym_image_list: [], longitude: 121.490317, latitude: 31.241701 }] },  // 一条数据
+      { time: "中午", scenic_spots_list: [{ toponym: "城隍庙", toponym_desc: "12:00 「城隍庙」小吃，人均 50 元", toponym_image: "/api/v1/maps/static?loc=121.492000,31.227000&sig=示例签名", toponym_image_list: [], longitude: 121.492, latitude: 31.227 }] },  // 一条数据
+      { time: "晚上", scenic_spots_list: [{ toponym: "G31 上海→天津", toponym_desc: "18:04 乘「G31 上海→天津」出发，22:58 到达天津，二等座626元", toponym_image: "", toponym_image_list: [], longitude: null, latitude: null }] },  // 一条数据
+    ] },  // 接着写上面的内容
+    { id: "a2", day: "第2天", route_polylines: [], itinerary: [  // 一条数据
+      { time: "上午", scenic_spots_list: [{ toponym: "天津之眼摩天轮", toponym_desc: "09:00 天津之眼摩天轮，门票 70 元", toponym_image: "https://restapi.amap.com/v3/staticmap?location=117.180,39.153&zoom=14&key=这是没迁移的旧数据", toponym_image_list: [], longitude: 117.18, latitude: 39.153 }] },  // 一条数据
+      { time: "中午", scenic_spots_list: [{ toponym: "自由安排", toponym_desc: "自由安排：午餐在天津就近选一家本地口碑餐馆，避开景点门口的高价店", toponym_image: "", toponym_image_list: [], longitude: null, latitude: null }] },  // 一条数据
+    ] },  // 接着写上面的内容
+  ],  // 数组结束
+};  // 这段结束
+
+function setStatus(text, kind) { const el = $("status"); el.textContent = text; el.className = "status" + (kind ? " " + kind : ""); }  // 函数 setStatus：更新右上角的连接状态
+function imageKind(url) {  // 函数 imageKind：判断封面图地址是哪一种
+  if (!url) { return "none"; }  // 条件成立才执行后面这句
+  if (/[?&]key=/i.test(url)) { return "leak"; }  // 条件成立才执行后面这句
+  return url.includes("/api/v1/maps/static") ? "proxy" : "photo";  // 把结果返回
+}  // 这段结束
+function imageSrc(url) { return url.startsWith("/") ? ORIGIN + url : url; }  // 函数 imageSrc：算出图片真正要加载的地址
+
+function render(plan, offline) {  // 函数 render：把清单按天画到页面上
+  $("title").textContent = plan.title + (offline ? "（离线样例）" : "");  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+  $("raw").textContent = JSON.stringify(plan, null, 1).slice(0, 6000);  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+  const counts = { proxy: 0, photo: 0, none: 0, leak: 0 };  // 算出 counts
+  $("days").innerHTML = "";  // 把拼好的内容放进页面
+  plan.itinerary_list.forEach((day) => {  // 调 forEach
+    const box = document.createElement("section"); box.className = "day";  // 新建一个 <section>，存到 box
+    box.innerHTML = `<h3>${day.day}</h3><div class="route">路线 ${day.route_polylines.length} 段（没有的话前端画直线）</div>`;  // 把拼好的内容放进页面
+    day.itinerary.forEach((item) => {  // 调 forEach
+      const slot = document.createElement("div"); slot.className = "slot";  // 新建一个 <div>，存到 slot
+      slot.innerHTML = `<strong>${item.time}</strong><div class="spots"></div>`;  // 把拼好的内容放进页面
+      item.scenic_spots_list.forEach((s) => {  // 调 forEach
+        const kind = imageKind(s.toponym_image); counts[kind] += 1;  // 算出 kind
+        const card = document.createElement("div"); card.className = "spot";  // 新建一个 <div>，存到 card
+        const img = s.toponym_image ? `<img alt="" loading="lazy">` : `<div class="noimg">没有图（车次、自由安排这类不搜）</div>`;  // 算出 img
+        const tag = { proxy: '<span class="tag proxy">代理地图 · 无 key</span>', photo: '<span class="tag">高德照片</span>', none: "", leak: '<span class="tag leak">地址里有 key！</span>' }[kind];  // 算出 tag
+        card.innerHTML = `${img}<div class="body"><div class="name"></div><div class="desc"></div><div class="tag">${s.longitude == null ? "无坐标" : s.longitude.toFixed(4) + "," + s.latitude.toFixed(4)}</div> ${tag}</div>`;  // 把拼好的内容放进页面
+        card.querySelector(".name").textContent = s.toponym;  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+        card.querySelector(".desc").textContent = s.toponym_desc;  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+        if (s.toponym_image) { card.querySelector("img").src = imageSrc(s.toponym_image); }  // 条件成立才执行后面这句
+        slot.querySelector(".spots").appendChild(card);  // 把元素加到页面上
+      });  // 回调结束
+      box.appendChild(slot);  // 把元素加到页面上
+    });  // 回调结束
+    $("days").appendChild(box);  // 把元素加到页面上
+  });  // 回调结束
+  const audit = $("audit");  // 取页面上的元素，存到 audit
+  audit.className = "audit " + (counts.leak ? "bad" : "ok");  // 设置样式类名
+  audit.textContent = `图片地址：代理地图 ${counts.proxy} 张、高德照片 ${counts.photo} 张、没有图 ${counts.none} 个；` +  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+    (counts.leak ? `有 ${counts.leak} 个地址带着 key——这是没迁移的旧数据，跑一下第 10 章的迁移脚本。` : "没有一个地址带 key。");  // 接着写上面的内容
+}  // 这段结束
+
+async function api(path, options) {  // 异步函数 api：发请求的小封装，自动带令牌、拆 {code,msg,data}
+  const res = await fetch(API + path, { ...options, headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) } });  // 发请求，响应存到 res
+  const data = await res.json();  // 把响应体解析成 JSON，存到 data
+  if (!res.ok || (data.code && data.code !== 200 && data.code !== 0)) { throw new Error(data.msg || ("HTTP " + res.status)); }  // 条件成立才执行后面这句
+  return data.data === undefined ? data : data.data;  // 把结果返回
+}  // 这段结束
+
+async function login() {  // 异步函数 login：先试登录，没这个用户就注册
+  const username = $("username").value.trim() || ("demo_" + Math.random().toString(16).slice(2, 8));  // 取页面上的元素，存到 username
+  const password = $("password").value || "demo-pass-1234"; $("username").value = username;  // 取页面上的元素，存到 password
+  try {  // 可能出错的放这里，比如后端没起
+    let out;  // 先声明 out，后面再赋值
+    try { out = await api("/users/login", { method: "POST", body: JSON.stringify({ username, password }) }); }  // 可能出错的放这里，比如后端没起
+    catch (e) { out = await api("/users/register", { method: "POST", body: JSON.stringify({ username, password }) }); }  // 接着写上面的内容
+    token = out.access_token || out.token || ""; setStatus("已登录：" + username);  // 更新 token
+  } catch (e) { setStatus("后端没起，加载时显示离线样例", "offline"); }  // 出错了走这里
+}  // 这段结束
+
+async function load() {  // 异步函数 load：加载清单，没登录就用离线样例
+  const id = $("planId").value.trim();  // 取页面上的元素，存到 id
+  if (!token || !id) { render(SAMPLE, true); setStatus(token ? "没填清单 id，显示离线样例" : "没登录，显示离线样例", "offline"); return; }  // 条件成立才执行后面这句
+  try { render(await api("/itinerary-plans/" + encodeURIComponent(id)), false); setStatus("已加载：" + id.slice(0, 8)); }  // 可能出错的放这里，比如后端没起
+  catch (e) { setStatus("加载失败：" + e.message + "（别人的清单也会是 404）", "error"); }  // 接着写上面的内容
+}  // 这段结束
+
+$("login").addEventListener("click", login);  // 给按钮绑点击事件
+$("load").addEventListener("click", load);  // 给按钮绑点击事件
+</script>  <!-- 脚本结束 -->
+</body>  <!-- 页面主体，显示的内容都在这结束 -->
+</html>  <!-- 页面根元素结束 -->

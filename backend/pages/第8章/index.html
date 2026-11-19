@@ -1,0 +1,288 @@
+<!DOCTYPE html>  <!-- 声明这是 HTML5 页面 -->
+<html lang="zh-CN">  <!-- 页面根元素，lang 标明是中文 -->
+<head>  <!-- 页面头部：放配置，不显示 -->
+<meta charset="utf-8">  <!-- 页面编码用 UTF-8，中文才不乱码 -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">  <!-- 手机上按屏幕宽度显示 -->
+<title>第 8 站 · 卡片协议台｜途灵 RouteMind 课程成果页</title>  <!-- 浏览器标签页上的标题 -->
+<style>  /* 下面都是这个页面的样式，写在一个文件里，不用引外部文件 */
+  :root {  /* :root 的样式 */
+    --paper: #EEF2EE; --surface: #F9FBF8; --ink: #1B2433; --muted: #5B6878; --rule: #CBD4CD;  /* 这一行换一组颜色变量 */
+    --line: #0F6E6A; --line-soft: #D3E8E4; --signal: #C8402F; --amber: #9A6700; --amber-soft: #F6E7C2;  /* 这一行换一组颜色变量 */
+    --violet: #5B4BB7; --code-bg: #E3E9E4;  /* 这一行换一组颜色变量 */
+    --serif: "Songti SC", "STSong", "Noto Serif CJK SC", serif;  /* 变量 --serif：标题字体 */
+    --sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;  /* 变量 --sans：正文字体 */
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, Menlo, monospace;  /* 变量 --mono：代码字体 */
+    color-scheme: light;  /* 告诉浏览器用浅色还是深色控件 */
+  }  /* 这条样式结束 */
+  @media (prefers-color-scheme: dark) {  /* 系统是深色模式时，换一组颜色 */
+    :root {  /* :root 的样式 */
+      --paper: #0E1623; --surface: #152033; --ink: #E5EBE7; --muted: #97A4B3; --rule: #2A384D;  /* 这一行换一组颜色变量 */
+      --line: #45B8AE; --line-soft: #173A3A; --signal: #FF6B57; --amber: #E9B949; --amber-soft: #3A3018;  /* 这一行换一组颜色变量 */
+      --violet: #A99BFF; --code-bg: #0B1220; color-scheme: dark;  /* 这一行换一组颜色变量 */
+    }  /* 这条样式结束 */
+  }  /* 这条样式结束 */
+  :root { box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }  /* :root 的样式：宽高包含内边距和边框、上内边距、下内边距 */
+  * { box-sizing: border-box; }  /* * 的样式：宽高包含内边距和边框 */
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.7 var(--sans); }  /* body 的样式：外边距、背景、文字颜色 */
+  main, header .wrap, footer { max-width: 1180px; margin: 0 auto; padding: 0 20px; }  /* main, header .wrap, … 的样式：最大宽度、外边距、内边距 */
+  h1, h2, h3 { font-family: var(--serif); }  /* h1, h2, h3 的样式：字体 */
+  h1 { font-size: 26px; margin: 0 0 6px; }  /* h1 的样式：字号、外边距 */
+  h2 { font-size: 19px; margin: 24px 0 8px; }  /* h2 的样式：字号、外边距 */
+  h3 { font-size: 15px; margin: 0 0 8px; }  /* h3 的样式：字号、外边距 */
+  header { border-bottom: 1px solid var(--rule); background: var(--surface); padding: 20px 0 16px; }  /* header 的样式：下边框、背景、内边距 */
+  .lede { color: var(--muted); font-size: 14px; max-width: 780px; margin: 4px 0; }  /* .lede 的样式：文字颜色、字号、最大宽度 */
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0; padding: 12px;  /* 样式接上一行 */
+         border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); }  /* 边框、圆角、背景 */
+  input, select, button { font: inherit; font-size: 14px; padding: 6px 10px; border: 1px solid var(--rule);  /* 样式接上一行 */
+                          border-radius: 8px; background: var(--paper); color: var(--ink); }  /* 圆角、背景、文字颜色 */
+  input { width: 120px; }  /* input 的样式：宽度 */
+  button { cursor: pointer; border-color: var(--line); color: var(--line); background: var(--line-soft); }  /* button 的样式：鼠标样式、边框颜色、文字颜色 */
+  button:disabled { opacity: .5; cursor: not-allowed; }  /* button:disabled 的样式：透明度、鼠标样式 */
+  .status { margin-left: auto; font-size: 13px; color: var(--muted); }  /* .status 的样式：左外边距、字号、文字颜色 */
+  .status.offline { color: var(--amber); } .status.error { color: var(--signal); }  /* .status.offline 的样式：文字颜色、} .status.error { color */
+  .grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; align-items: start; }  /* .grid 的样式：布局方式、网格分几列、子元素间距 */
+  @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }  /* 屏幕窄的时候换一种排法 */
+  .panel { border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); padding: 14px; }  /* .panel 的样式：边框、圆角、背景 */
+  .chat { max-height: 46vh; overflow-y: auto; }  /* .chat 的样式：最大高度、纵向超出怎么办 */
+  .bubble { margin: 8px 0; padding: 8px 11px; border-radius: 10px; white-space: pre-wrap; word-break: break-word;  /* 样式接上一行 */
+            background: var(--paper); border: 1px solid var(--rule); }  /* 背景、边框 */
+  .bubble.me { margin-left: 18%; background: var(--line-soft); border-color: var(--line); }  /* .bubble.me 的样式：左外边距、背景、边框颜色 */
+  .card { margin: 10px 0; padding: 10px; border: 1px dashed var(--amber); border-radius: 10px; background: var(--amber-soft); }  /* .card 的样式：外边距、内边距、边框 */
+  .seg { margin: 8px 0 12px; }  /* .seg 的样式：外边距 */
+  .seg h4 { margin: 0 0 4px; font-size: 14px; }  /* .seg h4 的样式：外边距、字号 */
+  .seg.gray { opacity: .55; }  /* .seg.gray 的样式：透明度 */
+  .tablewrap { overflow-x: auto; }  /* .tablewrap 的样式：横向超出怎么办 */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }  /* table 的样式：宽度、表格边框合并、字号 */
+  th, td { border: 1px solid var(--rule); padding: 4px 6px; text-align: left; white-space: nowrap; }  /* th, td 的样式：边框、内边距、文字对齐 */
+  th { background: var(--surface); }  /* th 的样式：背景 */
+  tr.picked td { background: var(--line-soft); }  /* tr.picked td 的样式：背景 */
+  .frames { max-height: 70vh; overflow-y: auto; }  /* .frames 的样式：最大高度、纵向超出怎么办 */
+  .frame { border-left: 3px solid var(--rule); padding: 3px 0 3px 9px; margin: 6px 0; }  /* .frame 的样式：左边框、内边距、外边距 */
+  .frame .head { font-size: 12px; display: flex; gap: 8px; }  /* .frame .head 的样式：字号、布局方式、子元素间距 */
+  .frame .role { font-weight: 700; }  /* .frame .role 的样式：字重 */
+  .frame pre { margin: 3px 0 0; padding: 5px 7px; background: var(--code-bg); border-radius: 6px; overflow-x: auto;  /* 样式接上一行 */
+               font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-all; }  /* 字体、字号、空白和换行怎么处理 */
+  .frame.assistant { border-left-color: var(--line); } .frame.skill_ui { border-left-color: var(--amber); }  /* .frame.assistant 的样式：border-left-color、} .frame.skill_ui { border-left-color */
+  .frame.skills { border-left-color: var(--violet); } .frame.error, .frame.end { border-left-color: var(--signal); }  /* .frame.skills 的样式：border-left-color、} .frame.error, .frame.end { border-left-color */
+  .frame.request { border-left-color: var(--ink); }  /* .frame.request 的样式：border-left-color */
+  .hint { font-size: 13px; color: var(--muted); }  /* .hint 的样式：字号、文字颜色 */
+  footer { color: var(--muted); font-size: 13px; padding: 22px 20px 40px; }  /* footer 的样式：文字颜色、字号、内边距 */
+</style>  <!-- 样式结束 -->
+</head>  <!-- 页面头部：放配置，不显示结束 -->
+<body>  <!-- 页面主体，显示的内容都在这 -->
+<header>  <!-- 页面头部区域 -->
+  <div class="wrap">  <!-- 一个容器，样式类 wrap -->
+    <h1>第 8 站 · 卡片协议台</h1>  <!-- 大标题：第 8 站 · 卡片协议台 -->
+    <p class="lede">发一张规划表单，等后端推来 <code>skill_ui</code> 帧，把它画成表格；点选每一段以后提交，右边能看到提交请求体，以及同一个响应里接着推回来的住宿步。</p>  <!-- 一段说明文字，样式类 lede -->
+  </div>  <!-- 一个容器结束 -->
+</header>  <!-- 页面头部区域结束 -->
+
+<main>  <!-- 页面主要内容 -->
+  <div class="bar">  <!-- 一个容器，样式类 bar -->
+    <input id="username" placeholder="用户名">  <!-- 输入框：用户名 -->
+    <input id="password" type="password" placeholder="密码">  <!-- 输入框：密码 -->
+    <button id="login">登录 / 注册</button>  <!-- 按钮：登录 / 注册 -->
+    <button id="newConv" disabled>新建会话</button>  <!-- 按钮：新建会话 -->
+    <span class="status" id="status">未连接</span>  <!-- 行内小块，脚本按 id=status 找它 -->
+  </div>  <!-- 一个容器结束 -->
+
+  <div class="bar">  <!-- 一个容器，样式类 bar -->
+    出发 <input id="dep" value="北京">  <!-- 页面上的文字 -->
+    目的地 <input id="dest" value="上海">  <!-- 页面上的文字 -->
+    日期 <input id="date" type="date">  <!-- 页面上的文字 -->
+    天数 <input id="days" type="number" min="1" value="3" style="width:64px">  <!-- 页面上的文字 -->
+    交通 <select id="mode"><option value="train">高铁</option><option value="driving">自驾</option></select>  <!-- 页面上的文字 -->
+    <button id="send" disabled>提交规划表单</button>  <!-- 按钮：提交规划表单 -->
+  </div>  <!-- 一个容器结束 -->
+  <p class="hint">第 8 章航班、住宿还是桩：选高铁或自驾能看到卡片；提交后会走到住宿步，住宿卡片第 9 章才有。手动确认模式下，目的地那一步要先回一句"确认"。</p>  <!-- 一段说明文字，样式类 hint -->
+  <div class="bar">  <!-- 一个容器，样式类 bar -->
+    <input id="msg" placeholder="想说点别的，比如：确认" style="flex:1; min-width:240px;">  <!-- 输入框：想说点别的，比如：确认 -->
+    <button id="say" disabled>发送</button>  <!-- 按钮：发送 -->
+  </div>  <!-- 一个容器结束 -->
+
+  <div class="grid">  <!-- 一个容器，样式类 grid -->
+    <section class="panel">  <!-- 一块内容区，样式类 panel -->
+      <h3>聊天和卡片</h3>  <!-- 面板标题：聊天和卡片 -->
+      <div class="chat" id="chat"></div>  <!-- 一个容器，脚本按 id=chat 找它 -->
+    </section>  <!-- 一块内容区结束 -->
+    <section class="panel">  <!-- 一块内容区，样式类 panel -->
+      <h3>帧和请求（按发生顺序）</h3>  <!-- 面板标题：帧和请求（按发生顺序） -->
+      <div class="frames" id="frames"></div>  <!-- 一个容器，脚本按 id=frames 找它 -->
+    </section>  <!-- 一块内容区结束 -->
+  </div>  <!-- 一个容器结束 -->
+
+  <h2>这一张卡片的约定</h2>  <!-- 小节标题：这一张卡片的约定 -->
+  <table>  <!-- 表格 -->
+    <thead><tr><th>方向</th><th>形状</th><th>说明</th></tr></thead>  <!-- 表头 -->
+    <tbody>  <!-- 表体，内容由脚本填 -->
+      <tr><td>后端 → 前端</td><td><code>{role: "skill_ui", content: {skill_name, data: {segments: [...]}}}</code></td><td>高铁每段有 <code>train_list</code>，自驾每段一条路线、带 <code>ok</code></td></tr>  <!-- 一行 -->
+      <tr><td>前端 → 后端</td><td><code>POST /api/v1/skills/{skill_name}/submit</code></td><td>请求体 <code>{conversation_id, payload: {skill_name, segments: [{segment_id, option_id, trainNo}]}}</code>；自驾只带 <code>segment_id</code></td></tr>  <!-- 一行 -->
+      <tr><td>后端 → 前端</td><td>同一个响应里的 SSE</td><td>先一帧"✅ 已确认您选择的车次"，再是住宿步的 skills / assistant / done</td></tr>  <!-- 一行 -->
+    </tbody>  <!-- 表体，内容由脚本填结束 -->
+  </table>  <!-- 表格结束 -->
+</main>  <!-- 页面主要内容结束 -->
+
+<footer>页面不保存任何密钥，只和本机 <code>127.0.0.1:8000</code> 说话；后端没起时自动切到离线回放，回放的数据取自本章演示脚本的真实样本。</footer>  <!-- 页面底部说明 -->
+
+<script>  // 下面都是页面脚本，不引框架，直接操作 DOM
+const API = "http://127.0.0.1:8000/api/v1";  // 常量 API：后端接口的前缀
+const $ = (id) => document.getElementById(id);  // 小函数 $：按 id 取元素的简写
+let token = "", convId = "", offline = false, t0 = 0;  // 算出 token
+
+const OFFLINE_CARD = {  // OFFLINE_CARD 是一个对象
+  skill_name: "train_multi_segment",  // skill_name 这一项
+  data: { skill_name: "train_multi_segment", segments: [  // data 这一项
+    { segment_id: "s1", from: "北京", to: "上海", date: "2026-11-12", train_list: [  // 一条数据
+      { trainNo: "G5", startTime: "07:59", endTime: "12:32", startStation: "北京南", endStation: "上海", duration: "04:33", price: 667, seatType: "二等座", ticketStatus: "有票", option_id: "G5-07:59-上海" },  // 一条数据
+      { trainNo: "G9", startTime: "10:00", endTime: "14:36", startStation: "北京南", endStation: "上海虹桥", duration: "04:36", price: 662, seatType: "二等座", ticketStatus: "有票", option_id: "G9-10:00-上海虹桥" },  // 一条数据
+      { trainNo: "G19", startTime: "14:00", endTime: "18:32", startStation: "北京南", endStation: "上海虹桥", duration: "04:32", price: 662, seatType: "二等座", ticketStatus: "有票", option_id: "G19-14:00-上海虹桥" },  // 一条数据
+    ] },  // 接着写上面的内容
+    { segment_id: "s2", from: "上海", to: "北京", date: "2026-11-14", train_list: [  // 一条数据
+      { trainNo: "G13", startTime: "16:00", endTime: "20:28", startStation: "上海虹桥", endStation: "北京南", duration: "04:28", price: 661, seatType: "二等座", ticketStatus: "有票", option_id: "G13-16:00-北京南" },  // 一条数据
+      { trainNo: "G35", startTime: "19:24", endTime: "23:51", startStation: "上海虹桥", endStation: "北京南", duration: "04:27", price: 661, seatType: "二等座", ticketStatus: "有票", option_id: "G35-19:24-北京南" },  // 一条数据
+    ] },  // 接着写上面的内容
+  ] },  // 接着写上面的内容
+};  // 这段结束
+
+function setStatus(text, kind) { const el = $("status"); el.textContent = text; el.className = "status" + (kind ? " " + kind : ""); }  // 函数 setStatus：更新右上角的连接状态
+function bubble(who, text) {  // 函数 bubble：加一个聊天气泡
+  const div = document.createElement("div"); div.className = "bubble " + who; div.textContent = text;  // 新建一个 <div>，存到 div
+  $("chat").appendChild(div); $("chat").scrollTop = $("chat").scrollHeight; return div;  // 把元素加到页面上
+}  // 这段结束
+function addFrame(role, content) {  // 函数 addFrame：在帧时间轴上加一帧
+  const box = document.createElement("div"); box.className = "frame " + role;  // 新建一个 <div>，存到 box
+  const ms = Math.round(performance.now() - t0);  // 记下当前时间，存到 ms，算耗时用
+  box.innerHTML = `<div class="head"><span class="role">${role}</span><span>+${ms} ms</span></div><pre></pre>`;  // 把拼好的内容放进页面
+  const text = typeof content === "string" ? content : JSON.stringify(content, null, 1);  // 算出 text
+  box.querySelector("pre").textContent = text.length > 900 ? text.slice(0, 900) + " …" : text;  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+  $("frames").appendChild(box); $("frames").scrollTop = $("frames").scrollHeight;  // 把元素加到页面上
+}  // 这段结束
+
+async function api(path, body) {  // 异步函数 api：发请求的小封装，自动带令牌、拆 {code,msg,data}
+  const res = await fetch(API + path, { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) }, body: JSON.stringify(body) });  // 发请求，响应存到 res
+  const data = await res.json();  // 把响应体解析成 JSON，存到 data
+  if (!res.ok || (data.code && data.code !== 200 && data.code !== 0)) { throw new Error(data.msg || ("HTTP " + res.status)); }  // 条件成立才执行后面这句
+  return data.data === undefined ? data : data.data;  // 把结果返回
+}  // 这段结束
+
+async function readSse(res, target) {  // 异步函数 readSse：读 SSE 流，一帧帧交给回调
+  const reader = res.body.getReader(); const decoder = new TextDecoder("utf-8"); let buf = "";  // 拿到响应流的读取器，一段段读，存到 reader
+  for (;;) {  // 循环
+    const { value, done } = await reader.read(); if (done) { break; }  // 解构赋值，一次取出 value, done
+    buf += decoder.decode(value, { stream: true }); let cut;  // 更新 buf
+    while ((cut = buf.indexOf("\n\n")) >= 0) {  // 只要条件成立就一直转
+      const line = buf.slice(0, cut).trim(); buf = buf.slice(cut + 2);  // 算出 line
+      if (!line.startsWith("data:")) { continue; }  // 条件成立才执行后面这句
+      const frame = JSON.parse(line.slice(5).trim());  // 算出 frame
+      addFrame(frame.role, frame.content);  // 调 addFrame：在帧时间轴上加一帧
+      if (frame.role === "assistant") { target.textContent += frame.content; }  // 条件成立才执行后面这句
+      if (frame.role === "error") { bubble("bot", "⚠️ " + frame.content); }  // 条件成立才执行后面这句
+      if (frame.role === "skill_ui") { renderCard(frame.content); }  // 条件成立才执行后面这句
+    }  // 这段结束
+  }  // 这段结束
+}  // 这段结束
+
+function renderCard(card) {  // 函数 renderCard：把卡片帧画成能点选的表格
+  const box = document.createElement("div"); box.className = "card";  // 新建一个 <div>，存到 box
+  const isTrain = card.skill_name === "train_multi_segment";  // 算出 isTrain
+  box.innerHTML = `<h3>${isTrain ? "🚄 多段高铁" : "🚗 多段自驾"}（${card.skill_name}）</h3>`;  // 把拼好的内容放进页面
+  const picked = {};  // picked 是一个对象
+  card.data.segments.forEach((seg) => {  // 调 forEach
+    const div = document.createElement("div");  // 新建一个 <div>，存到 div
+    const empty = isTrain ? !(seg.train_list || []).length : !seg.ok;  // 算出 empty
+    div.className = "seg" + (empty ? " gray" : "");  // 设置样式类名
+    div.innerHTML = `<h4>${seg.segment_id} · ${seg.from} → ${seg.to} ${seg.date || ""}${empty ? "（查不到，置灰）" : ""}</h4>`;  // 把拼好的内容放进页面
+    if (isTrain && !empty) {  // 条件成立才进来
+      const rows = seg.train_list.map((t) => `<tr data-id="${t.option_id}"><td><input type="radio" name="${seg.segment_id}" value="${t.option_id}"></td><td>${t.trainNo}</td><td>${t.startTime}→${t.endTime}</td><td>${t.startStation}→${t.endStation}</td><td>${t.duration}</td><td>${t.seatType} ¥${t.price}</td><td>${t.ticketStatus}</td></tr>`).join("");  // 算出 rows
+      div.innerHTML += `<div class="tablewrap"><table><thead><tr><th></th><th>车次</th><th>时刻</th><th>车站</th><th>历时</th><th>票价</th><th>余票</th></tr></thead><tbody>${rows}</tbody></table></div>`;  // 更新 div.innerHTML
+      div.addEventListener("change", (e) => {  // 给按钮绑点击事件
+        picked[seg.segment_id] = seg.train_list.find((t) => t.option_id === e.target.value);  // 接着写上面的内容
+        div.querySelectorAll("tr").forEach((tr) => tr.classList.toggle("picked", tr.dataset.id === e.target.value));  // 加减样式类名
+      });  // 回调结束
+    } else if (!isTrain && !empty) {  // 不然再看这个条件
+      div.innerHTML += `<p class="hint">${seg.distance_km} 公里 · 约 ${seg.duration_text} · ${seg.summary || ""}</p>`;  // 更新 div.innerHTML
+      picked[seg.segment_id] = { segment_id: seg.segment_id };  // 接着写上面的内容
+    }  // 这段结束
+    box.appendChild(div);  // 把元素加到页面上
+  });  // 回调结束
+  const btn = document.createElement("button"); btn.textContent = "一次提交";  // 新建一个 <button>，存到 btn
+  btn.addEventListener("click", () => submitCard(card, picked, btn));  // 给按钮绑点击事件
+  box.appendChild(btn);  // 把元素加到页面上
+  $("chat").appendChild(box); $("chat").scrollTop = $("chat").scrollHeight;  // 把元素加到页面上
+}  // 这段结束
+
+async function submitCard(card, picked, btn) {  // 异步函数 submitCard：提交卡片的选择并读续跑的帧
+  const isTrain = card.skill_name === "train_multi_segment";  // 算出 isTrain
+  const segments = Object.entries(picked).map(([sid, o]) => isTrain ? { segment_id: sid, option_id: o.option_id, trainNo: o.trainNo } : { segment_id: sid });  // 算出 segments
+  const body = { conversation_id: convId, payload: { skill_name: card.skill_name, segments } };  // 算出 body
+  t0 = performance.now(); addFrame("request", "POST /skills/" + card.skill_name + "/submit\n" + JSON.stringify(body, null, 1));  // 更新 t0
+  btn.disabled = true;  // 设置按钮能不能点
+  if (offline) { replaySubmit(segments); return; }  // 条件成立才执行后面这句
+  try {  // 可能出错的放这里，比如后端没起
+    const res = await fetch(API + "/skills/" + card.skill_name + "/submit", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify(body) });  // 发请求，响应存到 res
+    if (res.status === 404 || res.status === 422) { setStatus("提交被拒：HTTP " + res.status, "error"); btn.disabled = false; return; }  // 条件成立才执行后面这句
+    await readSse(res, bubble("bot", ""));  // 等它跑完再往下走
+    setStatus("提交后的这一轮结束");  // 调 setStatus：更新右上角的连接状态
+  } catch (e) { setStatus("提交失败：" + e.message, "error"); btn.disabled = false; }  // 出错了走这里
+}  // 这段结束
+
+function replaySubmit(segments) {  // 函数 replaySubmit：离线时回放提交后的帧
+  const card = OFFLINE_CARD.data.segments;  // 算出 card
+  const texts = segments.map((s, i) => { const seg = card.find((c) => c.segment_id === s.segment_id); const t = seg.train_list.find((x) => x.option_id === s.option_id); return `${seg.from}→${seg.to} ${t.trainNo} ${t.startTime}-${t.endTime} ${t.seatType}${t.price}元`; });  // 算出 texts
+  if (segments.length < card.length) {  // 条件成立才进来
+    addFrame("error", "以下行程段尚未选择车次：" + card.filter((c) => !segments.find((s) => s.segment_id === c.segment_id)).map((c) => c.segment_id).join("、"));  // 调 addFrame：在帧时间轴上加一帧
+    addFrame("done", "finish"); bubble("bot", "⚠️ 还有段没选，卡片还开着，可以接着选"); document.querySelectorAll(".card button").forEach((b) => { b.disabled = false; }); return;  // 设置按钮能不能点
+  }  // 这段结束
+  const target = bubble("bot", "");  // 算出 target
+  const frames = [["assistant", "✅ 已确认您选择的车次（按行程段顺序）：\n" + texts.map((t, i) => `${i + 1}. ${t}`).join("\n") + "\n"],  // 算出 frames
+    ["assistant", "🚄 车次已确认，正在为您规划住宿…\n"],  // 一条数据
+    ["skills", { skill_name: "travel_planning", title: "行程规划中", desc: "正在规划住宿" }],  // 一条数据
+    ["assistant", "住宿这一步的卡片第 9 章才接上，这里先停在住宿步。"], ["done", "ok"]];  // 一条数据
+  frames.forEach(([role, content], i) => setTimeout(() => { addFrame(role, content); if (role === "assistant") { target.textContent += content; } }, 300 * (i + 1)));  // 调 forEach
+}  // 这段结束
+
+async function login() {  // 异步函数 login：先试登录，没这个用户就注册
+  const username = $("username").value.trim() || ("demo_" + Math.random().toString(16).slice(2, 8));  // 取页面上的元素，存到 username
+  const password = $("password").value || "demo-pass-1234"; $("username").value = username;  // 取页面上的元素，存到 password
+  try {  // 可能出错的放这里，比如后端没起
+    let out;  // 先声明 out，后面再赋值
+    try { out = await api("/users/login", { username, password }); } catch (e) { out = await api("/users/register", { username, password }); }  // 可能出错的放这里，比如后端没起
+    token = out.access_token || out.token || ""; offline = false; setStatus("已登录：" + username);  // 更新 token
+  } catch (e) { offline = true; setStatus("后端没起，已切到离线回放", "offline"); }  // 出错了走这里
+  $("newConv").disabled = false;  // 设置按钮能不能点
+}  // 这段结束
+
+async function newConversation() {  // 异步函数 newConversation：新建一个会话
+  $("chat").innerHTML = ""; $("frames").innerHTML = "";  // 把拼好的内容放进页面
+  if (offline) { convId = "offline"; } else {  // 条件成立才进来
+    try { const out = await api("/conversations", { title: "卡片协议台" }); convId = out.id || out.conversation_id; }  // 可能出错的放这里，比如后端没起
+    catch (e) { setStatus("建会话失败：" + e.message, "error"); return; }  // 接着写上面的内容
+  }  // 这段结束
+  $("send").disabled = false; $("say").disabled = false; setStatus("会话：" + String(convId).slice(0, 8));  // 设置按钮能不能点
+}  // 这段结束
+
+async function sendMessage(content, form) {  // 异步函数 sendMessage：发一条普通消息
+  bubble("me", content); t0 = performance.now();  // 调 bubble：加一个聊天气泡
+  if (offline) {  // 条件成立才进来
+    addFrame("assistant", "✈️ 正在为您规划行程，请稍候…\n"); addFrame("skill_ui", OFFLINE_CARD); renderCard(OFFLINE_CARD); return;  // 调 addFrame：在帧时间轴上加一帧
+  }  // 这段结束
+  const res = await fetch(API + "/messages", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },  // 发请求，响应存到 res
+    body: JSON.stringify({ conversation_id: convId, content, ...(form ? { form } : {}) }) });  // body 这一项
+  await readSse(res, bubble("bot", ""));  // 等它跑完再往下走
+}  // 这段结束
+
+function sendForm() {  // 函数 sendForm：提交规划表单
+  const form = { departure_city: $("dep").value, destination: $("dest").value, departure_date: $("date").value,  // 算出 form
+    travel_days: Number($("days").value), adult_count: 1, transport_types: [$("mode").value], auto_confirm: false };  // travel_days 这一项
+  const content = `我想去${form.destination}旅行\n出发城市：${form.departure_city}\n出发日期：${form.departure_date}\n旅行天数：${form.travel_days}天`;  // 算出 content
+  sendMessage(content, form).catch((e) => setStatus("发送失败：" + e.message, "error"));  // 调 sendMessage：发一条普通消息
+}  // 这段结束
+
+const d = new Date(Date.now() + 7 * 86400000); $("date").value = d.toISOString().slice(0, 10);  // 记下当前时间，存到 d，算耗时用
+$("login").addEventListener("click", login);  // 给按钮绑点击事件
+$("newConv").addEventListener("click", newConversation);  // 给按钮绑点击事件
+$("send").addEventListener("click", sendForm);  // 给按钮绑点击事件
+$("say").addEventListener("click", () => { const t = $("msg").value.trim(); if (t) { $("msg").value = ""; sendMessage(t).catch((e) => setStatus("发送失败：" + e.message, "error")); } });  // 给按钮绑点击事件
+</script>  <!-- 脚本结束 -->
+</body>  <!-- 页面主体，显示的内容都在这结束 -->
+</html>  <!-- 页面根元素结束 -->

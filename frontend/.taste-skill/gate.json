@@ -1,0 +1,575 @@
+{
+ "start": "2026-11-17T11:09:22.732Z",
+ "round": 3,
+ "idle": 0,
+ "errors": 3,
+ "status": "open",
+ "history": [
+  {
+   "at": "2026-11-17T11:47:14.726Z",
+   "mode": "manual",
+   "status": "fail",
+   "fails": 30,
+   "round": 1,
+   "reused": false,
+   "stopHookActive": false
+  },
+  {
+   "at": "2026-11-17T11:50:51.025Z",
+   "mode": "manual",
+   "status": "fail",
+   "fails": 18,
+   "round": 2,
+   "reused": false,
+   "stopHookActive": false
+  },
+  {
+   "at": "2026-11-17T11:53:36.339Z",
+   "mode": "manual",
+   "status": "open",
+   "fails": 14,
+   "round": 3,
+   "reused": false,
+   "stopHookActive": false
+  }
+ ],
+ "max": 3,
+ "marker": {
+  "page": null,
+  "url": "http://127.0.0.1:3000/",
+  "root": null,
+  "kind": "software",
+  "category": "AI 旅行规划应用",
+  "primary": "开始规划",
+  "rounds": 3,
+  "start": "2026-11-17T11:09:22.732Z",
+  "by": "gate.mjs --start"
+ },
+ "manual": true,
+ "roundKey": "3f28d33e262dcef7:da39a3ee",
+ "roundFree": false,
+ "idleFree": false,
+ "blockKey": null,
+ "fp": "3f28d33e262dcef7",
+ "page": "http://127.0.0.1:3000/",
+ "found": {
+  "fails": [
+   {
+    "check": "text-only",
+    "where": "main.auth-overlay > section.auth-shell.hero \"AI 旅行， 清晰成行。\"",
+    "msg": "the closing section is only text: no picture, icon, mock or effect in it",
+    "fix": "give the section a visual: a photograph that fits, the real icons, or a UI fragment on a ground",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "text-only"
+    ],
+    "wheres": [
+     "main.auth-overlay > section.auth-shell.hero \"AI 旅行， 清晰成行。\""
+    ]
+   },
+   {
+    "check": "cta",
+    "where": "main.auth-overlay > section.auth-shell.hero",
+    "msg": "the hero has no button (the nav's does not count)",
+    "fix": "add the action: a button in the hero, one on every priced item, one in the closing section",
+    "widths": [
+     1440,
+     390
+    ],
+    "from": "consistency",
+    "ids": [
+     "cta"
+    ],
+    "wheres": [
+     "main.auth-overlay > section.auth-shell.hero"
+    ]
+   },
+   {
+    "check": "copy-fact",
+    "where": "h1#auth-title \"AI 旅行， 清晰成行。\"",
+    "msg": "the first screen holds no number, price, date, place, platform or genre",
+    "fix": "put one hard fact from the brief on the first screen: a number, a price, a date, the place, the platforms it runs on or a game's genre; take it from the brief or remove the claim",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "copy-fact"
+    ],
+    "wheres": [
+     "h1#auth-title \"AI 旅行， 清晰成行。\""
+    ]
+   },
+   {
+    "check": "moment-none",
+    "where": "(the page)",
+    "msg": "a software page (--type) deals no moment: every kind carries one, two on a long page (moments.md)",
+    "fix": "deal one (moments.mjs pick --page software) and mount it in its own section",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "moment-none"
+    ],
+    "wheres": [
+     "(the page)"
+    ]
+   },
+   {
+    "check": "hero-screen",
+    "where": "main.auth-overlay > section.auth-shell.hero \"途灵你的旅行工作台AI 旅行，清晰成行。一次填写出发地、日期和偏好，接着完成交通\"",
+    "msg": "the hero ends at 810px on a 900px screen, 90px above the fold: it ends at the fold, 1px either way (SR-1)",
+    "fix": "make the hero exactly one screen (height: 100svh, its content fitted inside), never taller or shorter",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "hero-screen"
+    ],
+    "wheres": [
+     "main.auth-overlay > section.auth-shell.hero \"途灵你的旅行工作台AI 旅行，清晰成行。一次填写出发地、日期和偏好，接着完成交通\""
+    ]
+   },
+   {
+    "check": "section-height",
+    "where": "main.auth-overlay > section.auth-shell.hero \"途灵你的旅行工作台AI 旅行，清晰成行。一次填写出发地、日期和偏好，接着完成交通\"",
+    "msg": "the section starts at 90px, 90px below the screen grid (0 x 900px): sections start on whole screens (SR-2)",
+    "fix": "make every section above it exactly one or two screens tall, so this one starts on a whole screen",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "section-height"
+    ],
+    "wheres": [
+     "main.auth-overlay > section.auth-shell.hero \"途灵你的旅行工作台AI 旅行，清晰成行。一次填写出发地、日期和偏好，接着完成交通\""
+    ]
+   },
+   {
+    "check": "one-heading",
+    "where": "section.auth-shell.hero > div.auth-panel > div.auth-panel__heading > h2 \"登录途灵\"",
+    "msg": "the hero holds an h2 (1): its heading is the h1, and an h2 opens the next section (SR-5)",
+    "fix": "give each section one h2, first in its .wrap, and the hero only its h1",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "one-heading"
+    ],
+    "wheres": [
+     "section.auth-shell.hero > div.auth-panel > div.auth-panel__heading > h2 \"登录途灵\""
+    ]
+   },
+   {
+    "check": "container-edges",
+    "where": "main.auth-overlay > section.auth-shell.hero \"途灵你的旅行工作台AI 旅行，清晰成行。一次填写出发地、日期和偏好，接着完成交通\"",
+    "msg": "the content of section 1 runs 181px from the left and 181px from the right (read from its outermost blocks: no .wrap): the margin is 64-120px at 1440px (one container, equal margins, 2px either way) (SR-6)",
+    "fix": "use one container on every section and the nav (.wrap): one margin left and right, 64-120px on a desktop, 16-24px on a phone",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "container-edges"
+    ],
+    "wheres": [
+     "main.auth-overlay > section.auth-shell.hero \"途灵你的旅行工作台AI 旅行，清晰成行。一次填写出发地、日期和偏好，接着完成交通\""
+    ]
+   },
+   {
+    "check": "container-edges",
+    "where": "div.fixed.flex",
+    "msg": "a <div> at the top of the page, outside header.nav, main, footer.closing and nav.actionbar (SR-6)",
+    "fix": "build the page as header.nav, a main of sections (each one in-flow .wrap plus background layers) and footer.closing",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "container-edges"
+    ],
+    "wheres": [
+     "div.fixed.flex"
+    ]
+   },
+   {
+    "check": "container-edges",
+    "where": "section.auth-shell.hero > div.auth-panel > div.auth-panel__heading > p.auth-kicker \"欢迎回来\"",
+    "msg": "2 text blocks start on a left line at x 827, 646px from the container's left: text starts on the container's left, or on one split line (x 640, 732, 824) (also \"登录途灵\") (SR-6)",
+    "fix": "start the text on the container's left, or on the one split line every split shares",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "container-edges"
+    ],
+    "wheres": [
+     "section.auth-shell.hero > div.auth-panel > div.auth-panel__heading > p.auth-kicker \"欢迎回来\""
+    ]
+   },
+   {
+    "check": "container-edges",
+    "where": "section.auth-shell.hero > div.auth-panel > div.auth-panel__heading > h2 \"登录途灵\"",
+    "msg": "the h2 starts 646px right of the container's left: every h1 and h2 starts on it, 2px either way (SR-6)",
+    "fix": "start the text on the container's left, or on the one split line every split shares",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "container-edges"
+    ],
+    "wheres": [
+     "section.auth-shell.hero > div.auth-panel > div.auth-panel__heading > h2 \"登录途灵\""
+    ]
+   },
+   {
+    "check": "container-edges",
+    "where": "section.auth-shell.hero > div.auth-story > div.auth-brand > span:nth-of-type(2) \"途灵\"",
+    "msg": "1 text block starts on a left line at x 293, 112px from the container's left: text starts on the container's left, or on one split line (x 640, 732, 824) (and 2 more like it: x 245, \"AI 旅行，清晰成行。\") (SR-6)",
+    "fix": "start the text on the container's left, or on the one split line every split shares",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "container-edges"
+    ],
+    "wheres": [
+     "section.auth-shell.hero > div.auth-story > div.auth-brand > span:nth-of-type(2) \"途灵\""
+    ]
+   },
+   {
+    "check": "container-edges",
+    "where": "main.auth-overlay > section.auth-shell.hero > div.auth-story \"途灵你的旅行工作台AI 旅行，清晰成行。一次填写出发地、日期和偏好，接着完成交通\"",
+    "msg": "a box over half the container wide runs 181-763px, not on the container's lines at 181-1259px (SR-6)",
+    "fix": "run the picture or box from the container's left line to its right line, or put it in a row or a split",
+    "widths": [
+     1440
+    ],
+    "from": "consistency",
+    "ids": [
+     "container-edges"
+    ],
+    "wheres": [
+     "main.auth-overlay > section.auth-shell.hero > div.auth-story \"途灵你的旅行工作台AI 旅行，清晰成行。一次填写出发地、日期和偏好，接着完成交通\""
+    ]
+   },
+   {
+    "check": "no-visual",
+    "where": "main.auth-overlay > section.auth-shell.hero \"AI 旅行， 清晰成行。\"",
+    "msg": "no picture, effect or mock in this section; a feature section needs a visual",
+    "fix": "give the section a visual: a UI fragment on a ground, real icons, or a photograph that fits",
+    "widths": [
+     390
+    ],
+    "from": "consistency",
+    "ids": [
+     "no-visual"
+    ],
+    "wheres": [
+     "main.auth-overlay > section.auth-shell.hero \"AI 旅行， 清晰成行。\""
+    ]
+   }
+  ],
+  "warns": [
+   {
+    "check": "copy-headline",
+    "where": "h1#auth-title \"AI 旅行， 清晰成行。\"",
+    "msg": "the h1 has 1 word (2 to 8 read at a glance)",
+    "fix": "put the category noun in the h1 (and who it is for, or where), in 2 to 8 words",
+    "widths": [
+     1440
+    ],
+    "from": "consistency"
+   },
+   {
+    "check": "heading-scale",
+    "where": "(the page)",
+    "msg": "the page has no visible h1",
+    "fix": "size headings by level: the h1 largest, one size per level, each level below the one above",
+    "widths": [
+     1440,
+     390
+    ],
+    "from": "consistency"
+   },
+   {
+    "check": "skip-link",
+    "where": "section.auth-shell.hero > div.auth-panel:nth-of-type(2) > div.auth-tabs:nth-of-type(2) > button:nth-of-type(1) \"登录\"",
+    "msg": "the first Tab stop is \"登录\", not a skip link: a keyboard user tabs through the whole nav on every visit",
+    "fix": "add the starter's skip link as the header's first child: <a class=\"skip-link\" href=\"#top\">Skip to content</a>",
+    "widths": [
+     1440
+    ],
+    "from": "consistency"
+   },
+   {
+    "check": "share-meta",
+    "where": "head",
+    "msg": "the head lacks og:image, an icon: a shared link shows no picture or title of its own",
+    "fix": "copy the head block of starter.html: og tags, twitter:card, the icon and theme-color (references/system.md, Head)",
+    "widths": [
+     1440
+    ],
+    "from": "consistency"
+   },
+   {
+    "check": "form-fields",
+    "where": "main.auth-overlay > section.auth-shell.hero > div.auth-panel:nth-of-type(2) > form.auth-form",
+    "msg": "the form has no status line (role=\"status\"): sending, sent and errors are never read out",
+    "fix": "give each field its type, autocomplete and inputmode, never block paste or disable the button before a submit, and add the status line (references/system.md, Forms)",
+    "widths": [
+     1440
+    ],
+    "from": "consistency"
+   }
+  ],
+  "crashed": [
+   "check.mjs could not run (exit 2: no Chrome found (set CHROME_PATH))"
+  ],
+  "seconds": {
+   "consistency": 51,
+   "layout": 0
+  }
+ },
+ "open": [
+  {
+   "check": "text-only",
+   "where": "main.auth-overlay > section.auth-shell.hero \"AI 旅行， 清晰成行。\"",
+   "msg": "the closing section is only text: no picture, icon, mock or effect in it",
+   "fix": "give the section a visual: a photograph that fits, the real icons, or a UI fragment on a ground",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "text-only"
+   ],
+   "wheres": [
+    "main.auth-overlay > section.auth-shell.hero \"AI 旅行， 清晰成行。\""
+   ]
+  },
+  {
+   "check": "cta",
+   "where": "main.auth-overlay > section.auth-shell.hero",
+   "msg": "the hero has no button (the nav's does not count)",
+   "fix": "add the action: a button in the hero, one on every priced item, one in the closing section",
+   "widths": [
+    1440,
+    390
+   ],
+   "from": "consistency",
+   "ids": [
+    "cta"
+   ],
+   "wheres": [
+    "main.auth-overlay > section.auth-shell.hero"
+   ]
+  },
+  {
+   "check": "copy-fact",
+   "where": "h1#auth-title \"AI 旅行， 清晰成行。\"",
+   "msg": "the first screen holds no number, price, date, place, platform or genre",
+   "fix": "put one hard fact from the brief on the first screen: a number, a price, a date, the place, the platforms it runs on or a game's genre; take it from the brief or remove the claim",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "copy-fact"
+   ],
+   "wheres": [
+    "h1#auth-title \"AI 旅行， 清晰成行。\""
+   ]
+  },
+  {
+   "check": "moment-none",
+   "where": "(the page)",
+   "msg": "a software page (--type) deals no moment: every kind carries one, two on a long page (moments.md)",
+   "fix": "deal one (moments.mjs pick --page software) and mount it in its own section",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "moment-none"
+   ],
+   "wheres": [
+    "(the page)"
+   ]
+  },
+  {
+   "check": "hero-screen",
+   "where": "main.auth-overlay > section.auth-shell.hero \"途灵你的旅行工作台AI 旅行，清晰成行。一次填写出发地、日期和偏好，接着完成交通\"",
+   "msg": "the hero ends at 810px on a 900px screen, 90px above the fold: it ends at the fold, 1px either way (SR-1)",
+   "fix": "make the hero exactly one screen (height: 100svh, its content fitted inside), never taller or shorter",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "hero-screen"
+   ],
+   "wheres": [
+    "main.auth-overlay > section.auth-shell.hero \"途灵你的旅行工作台AI 旅行，清晰成行。一次填写出发地、日期和偏好，接着完成交通\""
+   ]
+  },
+  {
+   "check": "section-height",
+   "where": "main.auth-overlay > section.auth-shell.hero \"途灵你的旅行工作台AI 旅行，清晰成行。一次填写出发地、日期和偏好，接着完成交通\"",
+   "msg": "the section starts at 90px, 90px below the screen grid (0 x 900px): sections start on whole screens (SR-2)",
+   "fix": "make every section above it exactly one or two screens tall, so this one starts on a whole screen",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "section-height"
+   ],
+   "wheres": [
+    "main.auth-overlay > section.auth-shell.hero \"途灵你的旅行工作台AI 旅行，清晰成行。一次填写出发地、日期和偏好，接着完成交通\""
+   ]
+  },
+  {
+   "check": "one-heading",
+   "where": "section.auth-shell.hero > div.auth-panel > div.auth-panel__heading > h2 \"登录途灵\"",
+   "msg": "the hero holds an h2 (1): its heading is the h1, and an h2 opens the next section (SR-5)",
+   "fix": "give each section one h2, first in its .wrap, and the hero only its h1",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "one-heading"
+   ],
+   "wheres": [
+    "section.auth-shell.hero > div.auth-panel > div.auth-panel__heading > h2 \"登录途灵\""
+   ]
+  },
+  {
+   "check": "container-edges",
+   "where": "main.auth-overlay > section.auth-shell.hero \"途灵你的旅行工作台AI 旅行，清晰成行。一次填写出发地、日期和偏好，接着完成交通\"",
+   "msg": "the content of section 1 runs 181px from the left and 181px from the right (read from its outermost blocks: no .wrap): the margin is 64-120px at 1440px (one container, equal margins, 2px either way) (SR-6)",
+   "fix": "use one container on every section and the nav (.wrap): one margin left and right, 64-120px on a desktop, 16-24px on a phone",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "container-edges"
+   ],
+   "wheres": [
+    "main.auth-overlay > section.auth-shell.hero \"途灵你的旅行工作台AI 旅行，清晰成行。一次填写出发地、日期和偏好，接着完成交通\""
+   ]
+  },
+  {
+   "check": "container-edges",
+   "where": "div.fixed.flex",
+   "msg": "a <div> at the top of the page, outside header.nav, main, footer.closing and nav.actionbar (SR-6)",
+   "fix": "build the page as header.nav, a main of sections (each one in-flow .wrap plus background layers) and footer.closing",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "container-edges"
+   ],
+   "wheres": [
+    "div.fixed.flex"
+   ]
+  },
+  {
+   "check": "container-edges",
+   "where": "section.auth-shell.hero > div.auth-panel > div.auth-panel__heading > p.auth-kicker \"欢迎回来\"",
+   "msg": "2 text blocks start on a left line at x 827, 646px from the container's left: text starts on the container's left, or on one split line (x 640, 732, 824) (also \"登录途灵\") (SR-6)",
+   "fix": "start the text on the container's left, or on the one split line every split shares",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "container-edges"
+   ],
+   "wheres": [
+    "section.auth-shell.hero > div.auth-panel > div.auth-panel__heading > p.auth-kicker \"欢迎回来\""
+   ]
+  },
+  {
+   "check": "container-edges",
+   "where": "section.auth-shell.hero > div.auth-panel > div.auth-panel__heading > h2 \"登录途灵\"",
+   "msg": "the h2 starts 646px right of the container's left: every h1 and h2 starts on it, 2px either way (SR-6)",
+   "fix": "start the text on the container's left, or on the one split line every split shares",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "container-edges"
+   ],
+   "wheres": [
+    "section.auth-shell.hero > div.auth-panel > div.auth-panel__heading > h2 \"登录途灵\""
+   ]
+  },
+  {
+   "check": "container-edges",
+   "where": "section.auth-shell.hero > div.auth-story > div.auth-brand > span:nth-of-type(2) \"途灵\"",
+   "msg": "1 text block starts on a left line at x 293, 112px from the container's left: text starts on the container's left, or on one split line (x 640, 732, 824) (and 2 more like it: x 245, \"AI 旅行，清晰成行。\") (SR-6)",
+   "fix": "start the text on the container's left, or on the one split line every split shares",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "container-edges"
+   ],
+   "wheres": [
+    "section.auth-shell.hero > div.auth-story > div.auth-brand > span:nth-of-type(2) \"途灵\""
+   ]
+  },
+  {
+   "check": "container-edges",
+   "where": "main.auth-overlay > section.auth-shell.hero > div.auth-story \"途灵你的旅行工作台AI 旅行，清晰成行。一次填写出发地、日期和偏好，接着完成交通\"",
+   "msg": "a box over half the container wide runs 181-763px, not on the container's lines at 181-1259px (SR-6)",
+   "fix": "run the picture or box from the container's left line to its right line, or put it in a row or a split",
+   "widths": [
+    1440
+   ],
+   "from": "consistency",
+   "ids": [
+    "container-edges"
+   ],
+   "wheres": [
+    "main.auth-overlay > section.auth-shell.hero > div.auth-story \"途灵你的旅行工作台AI 旅行，清晰成行。一次填写出发地、日期和偏好，接着完成交通\""
+   ]
+  },
+  {
+   "check": "no-visual",
+   "where": "main.auth-overlay > section.auth-shell.hero \"AI 旅行， 清晰成行。\"",
+   "msg": "no picture, effect or mock in this section; a feature section needs a visual",
+   "fix": "give the section a visual: a UI fragment on a ground, real icons, or a photograph that fits",
+   "widths": [
+    390
+   ],
+   "from": "consistency",
+   "ids": [
+    "no-visual"
+   ],
+   "wheres": [
+    "main.auth-overlay > section.auth-shell.hero \"AI 旅行， 清晰成行。\""
+   ]
+  }
+ ],
+ "waived": [],
+ "warnCount": 5,
+ "at": "2026-11-17T11:53:36.340Z",
+ "openTold": true
+}

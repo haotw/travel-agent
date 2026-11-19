@@ -1,0 +1,359 @@
+<!DOCTYPE html>  <!-- 声明这是 HTML5 页面 -->
+<html lang="zh-CN">  <!-- 页面根元素，lang 标明是中文 -->
+<head>  <!-- 页面头部：放配置，不显示 -->
+<meta charset="utf-8">  <!-- 页面编码用 UTF-8，中文才不乱码 -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">  <!-- 手机上按屏幕宽度显示 -->
+<title>第 11 站 · 快速通道与状态机并排｜途灵 RouteMind 课程成果页</title>  <!-- 浏览器标签页上的标题 -->
+<style>  /* 下面都是这个页面的样式，写在一个文件里，不用引外部文件 */
+  :root {  /* :root 的样式 */
+    --paper: #EEF2EE; --surface: #F9FBF8; --ink: #1B2433; --muted: #5B6878; --rule: #CBD4CD;  /* 这一行换一组颜色变量 */
+    --line: #0F6E6A; --line-soft: #D3E8E4; --signal: #C8402F; --amber: #9A6700; --code-bg: #E3E9E4;  /* 这一行换一组颜色变量 */
+    --serif: "Songti SC", "STSong", "Noto Serif CJK SC", serif;  /* 变量 --serif：标题字体 */
+    --sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;  /* 变量 --sans：正文字体 */
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, Menlo, monospace;  /* 变量 --mono：代码字体 */
+    color-scheme: light;  /* 告诉浏览器用浅色还是深色控件 */
+  }  /* 这条样式结束 */
+  @media (prefers-color-scheme: dark) {  /* 系统是深色模式时，换一组颜色 */
+    :root { --paper: #0E1623; --surface: #152033; --ink: #E5EBE7; --muted: #97A4B3; --rule: #2A384D; --line: #45B8AE;  /* 样式接上一行 */
+            --line-soft: #173A3A; --signal: #FF6B57; --amber: #E9B949; --code-bg: #0B1220; color-scheme: dark; }  /* 这一行换一组颜色变量 */
+  }  /* 这条样式结束 */
+  :root { box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }  /* :root 的样式：宽高包含内边距和边框、上内边距、下内边距 */
+  * { box-sizing: border-box; }  /* * 的样式：宽高包含内边距和边框 */
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.7 var(--sans); }  /* body 的样式：外边距、背景、文字颜色 */
+  main, header .wrap, footer { max-width: 1180px; margin: 0 auto; padding: 0 20px; }  /* main, header .wrap, … 的样式：最大宽度、外边距、内边距 */
+  h1, h2, h3 { font-family: var(--serif); }  /* h1, h2, h3 的样式：字体 */
+  h1 { font-size: 26px; margin: 0 0 6px; } h2 { font-size: 19px; margin: 22px 0 8px; } h3 { font-size: 16px; margin: 0 0 6px; }  /* h1 的样式：字号、外边距、} h2 { font-size */
+  header { border-bottom: 1px solid var(--rule); background: var(--surface); padding: 20px 0 16px; }  /* header 的样式：下边框、背景、内边距 */
+  .lede, .hint { color: var(--muted); font-size: 14px; max-width: 820px; margin: 4px 0; }  /* .lede, .hint 的样式：文字颜色、字号、最大宽度 */
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0; padding: 12px; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); }  /* .bar 的样式：布局方式、放不下就换行、子元素间距 */
+  input, button { font: inherit; font-size: 14px; padding: 6px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper); color: var(--ink); }  /* input, button 的样式：字体、字号、内边距 */
+  input { width: 110px; }  /* input 的样式：宽度 */
+  button { cursor: pointer; border-color: var(--line); color: var(--line); background: var(--line-soft); }  /* button 的样式：鼠标样式、边框颜色、文字颜色 */
+  button:disabled { opacity: .5; cursor: not-allowed; }  /* button:disabled 的样式：透明度、鼠标样式 */
+  .status { margin-left: auto; font-size: 13px; color: var(--muted); }  /* .status 的样式：左外边距、字号、文字颜色 */
+  .status.offline { color: var(--amber); } .status.error { color: var(--signal); }  /* .status.offline 的样式：文字颜色、} .status.error { color */
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }  /* .grid 的样式：布局方式、网格分几列、子元素间距 */
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }  /* 屏幕窄的时候换一种排法 */
+  .panel { border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); padding: 12px; }  /* .panel 的样式：边框、圆角、背景 */
+  .log { max-height: 52vh; overflow-y: auto; font-size: 13px; }  /* .log 的样式：最大高度、纵向超出怎么办、字号 */
+  .row { border-left: 3px solid var(--rule); padding: 2px 0 2px 8px; margin: 4px 0; white-space: pre-wrap; word-break: break-word; }  /* .row 的样式：左边框、内边距、外边距 */
+  .row.round { border-left-color: var(--ink); font-weight: 700; }  /* .row.round 的样式：border-left-color、字重 */
+  .row.skill_ui { border-left-color: var(--amber); } .row.itinerary_plans { border-left-color: var(--line); } .row.error { border-left-color: var(--signal); }  /* .row.skill_ui 的样式：border-left-color、} .row.itinerary_plans { border-left-color、} .row.error { border-left-color */
+  .ms { color: var(--muted); font-family: var(--mono); font-size: 12px; }  /* .ms 的样式：文字颜色、字体、字号 */
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }  /* table 的样式：宽度、表格边框合并、字号 */
+  th, td { border: 1px solid var(--rule); padding: 6px 8px; text-align: left; }  /* th, td 的样式：边框、内边距、文字对齐 */
+  th { background: var(--surface); }  /* th 的样式：背景 */
+  td.num { font-family: var(--mono); }  /* td.num 的样式：字体 */
+  footer { color: var(--muted); font-size: 13px; padding: 22px 20px 40px; }  /* footer 的样式：文字颜色、字号、内边距 */
+</style>  <!-- 样式结束 -->
+</head>  <!-- 页面头部：放配置，不显示结束 -->
+<body>  <!-- 页面主体，显示的内容都在这 -->
+<header>  <!-- 页面头部区域 -->
+  <div class="wrap">  <!-- 一个容器，样式类 wrap -->
+    <h1>第 11 站 · 快速通道与状态机并排</h1>  <!-- 大标题：第 11 站 · 快速通道与状态… -->
+    <p class="lede">同一张表单跑两遍：左边勾了"全程交给 AI 自动确认"，走快速通道，一次请求做完；右边不勾，走状态机，页面替你回"确认"、替你在每张卡片上点第一个候选。最后比三样：一共几轮请求、收到多少帧、总共等了多久。</p>  <!-- 一段说明文字，样式类 lede -->
+  </div>  <!-- 一个容器结束 -->
+</header>  <!-- 页面头部区域结束 -->
+
+<main>  <!-- 页面主要内容 -->
+  <div class="bar">  <!-- 一个容器，样式类 bar -->
+    <input id="username" placeholder="用户名"> <input id="password" type="password" placeholder="密码">  <!-- 输入框：用户名 -->
+    <button id="login">登录 / 注册</button>  <!-- 按钮：登录 / 注册 -->
+    出发 <input id="dep" value="北京"> 目的地 <input id="dest" value="上海">  <!-- 页面上的文字 -->
+    日期 <input id="date" type="date"> 天数 <input id="days" type="number" min="1" value="3" style="width:60px">  <!-- 页面上的文字 -->
+    <button id="run" disabled>两边一起跑</button>  <!-- 按钮：两边一起跑 -->
+    <span class="status" id="status">未连接</span>  <!-- 行内小块，脚本按 id=status 找它 -->
+  </div>  <!-- 一个容器结束 -->
+  <p class="hint">两边各建一个新会话，互不影响。右边最多自动走 10 轮，收到行程清单（<code>itinerary_plans</code> 帧 <code>status=success</code>）就停。要连着 12306、飞常准、酒店接口和千问，跑一次要两三分钟。</p>  <!-- 一段说明文字，样式类 hint -->
+
+  <div class="grid">  <!-- 一个容器，样式类 grid -->
+    <section class="panel"><h3>⚡ 快速通道（auto_confirm = true）</h3><div class="log" id="logL"></div></section>  <!-- 一块内容区，样式类 panel -->
+    <section class="panel"><h3>🧭 状态机（auto_confirm = false，页面代点）</h3><div class="log" id="logR"></div></section>  <!-- 一块内容区，样式类 panel -->
+  </div>  <!-- 一个容器结束 -->
+
+  <h2>对比</h2>  <!-- 小节标题：对比 -->
+  <table>  <!-- 表格 -->
+    <thead><tr><th></th><th>⚡ 快速通道</th><th>🧭 状态机</th></tr></thead>  <!-- 表头 -->
+    <tbody>  <!-- 表体，内容由脚本填 -->
+      <tr><td>请求轮数</td><td class="num" id="mL1">—</td><td class="num" id="mR1">—</td></tr>  <!-- 一行 -->
+      <tr><td>收到的帧</td><td class="num" id="mL2">—</td><td class="num" id="mR2">—</td></tr>  <!-- 一行 -->
+      <tr><td>总耗时（秒）</td><td class="num" id="mL3">—</td><td class="num" id="mR3">—</td></tr>  <!-- 一行 -->
+      <tr><td>拿到行程清单</td><td id="mL4">—</td><td id="mR4">—</td></tr>  <!-- 一行 -->
+    </tbody>  <!-- 表体，内容由脚本填结束 -->
+  </table>  <!-- 表格结束 -->
+</main>  <!-- 页面主要内容结束 -->
+
+<footer>页面不保存任何密钥，只和本机 <code>127.0.0.1:8000</code> 说话。后端没起时显示离线回放：回放的轮数和帧序列是照着两条路的流程排的，耗时是示意值（源码说明里写的"状态机两分半左右、快速通道一分钟左右"），不是这台机器的实测。</footer>  <!-- 页面底部说明 -->
+
+<script>
+const API = "http://127.0.0.1:8000/api/v1";
+const $ = (id) => document.getElementById(id);
+let token = "";
+
+function setStatus(text, kind) {
+  const el = $("status");
+  el.textContent = text;
+  el.className = "status" + (kind ? " " + kind : "");
+}
+
+function log(side, cls, text, ms) {
+  const div = document.createElement("div");
+  div.className = "row " + cls;
+  div.innerHTML = `<span class="ms">${ms == null ? "" : "+" + (ms / 1000).toFixed(1) + "s "}</span>`;
+  div.appendChild(document.createTextNode(text));
+  $("log" + side).appendChild(div);
+  $("log" + side).scrollTop = $("log" + side).scrollHeight;
+}
+
+function metrics(side, rounds, frames, ms, ok) {
+  $(`m${side}1`).textContent = rounds;
+  $(`m${side}2`).textContent = frames;
+  $(`m${side}3`).textContent = (ms / 1000).toFixed(1);
+  $(`m${side}4`).textContent = ok ? "✅" : "—";
+}
+
+async function api(path, body) {
+  const res = await fetch(API + path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: "Bearer " + token } : {})
+    },
+    body: JSON.stringify(body)
+  });
+  const raw = await res.text();
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch (e) {
+    throw new Error(`接口${path}返回非JSON: ${raw.slice(0,300)}`);
+  }
+  if (!res.ok || (data.code && data.code !== 200 && data.code !== 0)) {
+    throw new Error(data.msg || (`HTTP ${res.status}: ${raw}`));
+  }
+  return data.data === undefined ? data : data.data;
+}
+
+// ✅ 修复后的SSE stream函数，增加错误捕获
+async function stream(path, body, onFrame) {
+  console.log("[stream] start", path, body);
+  const res = await fetch(API + path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: "Bearer " + token } : {})
+    },
+    body: JSON.stringify(body)
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`SSE请求失败 HTTP${res.status} : ${errText}`);
+  }
+  // 打印后端返回头，F12看是不是 text/event-stream
+  console.log("[stream] response headers", Object.fromEntries(res.headers.entries()));
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buf = "";
+
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) {
+      console.log("[stream] stream end");
+      break;
+    }
+    buf += decoder.decode(value, { stream: true });
+    let cut;
+    while ((cut = buf.indexOf("\n\n")) >= 0) {
+      const line = buf.slice(0, cut).trim();
+      buf = buf.slice(cut + 2);
+      if (line.startsWith("data:")) {
+        const payloadRaw = line.slice(5).trim();
+        try {
+          const frame = JSON.parse(payloadRaw);
+          console.log("[frame]", frame);
+          onFrame(frame);
+        } catch (parseErr) {
+          console.warn("[SSE parse error]", payloadRaw, parseErr);
+        }
+      }
+    }
+  }
+}
+
+function formOf(auto) {
+  return {
+    departure_city: $("dep").value,
+    destination: $("dest").value,
+    departure_date: $("date").value,
+    travel_days: Number($("days").value),
+    adult_count: 2,
+    transport_types: ["train"],
+    food_preferences: ["specialty"],
+    accommodation_types: ["economy_hotel"],
+    auto_confirm: auto
+  };
+}
+
+function contentOf(form) {
+  return `我想去${form.destination}旅行
+出发城市：${form.departure_city}
+出发日期：${form.departure_date}
+旅行天数：${form.travel_days}天` + (form.auto_confirm ? "\n全程交给 AI 自动确认" : "");
+}
+
+function firstPicks(card) {
+  const k = card.skill_name, segs = card.data.segments;
+  if (k === "train_multi_segment") {
+    return segs.filter((s) => s.train_list.length).map((s) => ({
+      segment_id: s.segment_id,
+      option_id: s.train_list[0].option_id,
+      trainNo: s.train_list[0].trainNo
+    }));
+  }
+  if (k === "flight_multi_segment") {
+    return segs.filter((s) => s.flight_list.length).map((s) => ({
+      segment_id: s.segment_id,
+      option_id: s.flight_list[0].option_id,
+      flight_no: s.flight_list[0].flight_no
+    }));
+  }
+  if (k === "hotel_multi_segment") {
+    return segs.map((s) => s.mode === "hotel" ?
+      { segment_id: s.segment_id, mode: "hotel", hotel_id: s.hotel_list[0].hotel_id, brand_id: "" } :
+      { segment_id: s.segment_id, mode: "brand", hotel_id: "", brand_id: s.brand_list[0].brand_id });
+  }
+  return segs.filter((s) => s.ok).map((s) => ({ segment_id: s.segment_id }));
+}
+
+async function runSide(side, auto) {
+  console.log("[runSide] start side=", side, "auto=", auto);
+  const conv = await api("/conversations", { title: auto ? "快速通道" : "状态机" });
+  const convId = conv.id || conv.conversation_id;
+  const t0 = performance.now();
+  let rounds = 0, frames = 0, done = false, card = null,
+    next = {
+      path: "/messages",
+      body: {
+        conversation_id: convId,
+        content: contentOf(formOf(auto)),
+        form: formOf(auto)
+      }
+    };
+
+  while (next && rounds < 10 && !done) {
+    rounds += 1;
+    card = null;
+    let asked = false;
+    log(side, "round", `第 ${rounds} 轮：POST ${next.path}`, performance.now() - t0);
+    try {
+      await stream(next.path, next.body, (f) => {
+        frames += 1;
+        if (f.role === "skill_ui") {
+          card = f.content;
+          log(side, "skill_ui", "卡片 " + f.content.skill_name, performance.now() - t0);
+        } else if (f.role === "itinerary_plans") {
+          log(side, "itinerary_plans", "清单 " + JSON.stringify(f.content), performance.now() - t0);
+          if (f.content.status === "success") {
+            done = true;
+          }
+        } else if (f.role === "assistant" && /确认/.test(f.content) && /[？?]/.test(f.content)) {
+          asked = true;
+        } else if (f.role === "error") {
+          log(side, "error", String(f.content), performance.now() - t0);
+        }
+        metrics(side, rounds, frames, performance.now() - t0, done);
+      });
+    } catch (e) {
+      log(side, "error", "本轮请求异常：" + e.message, performance.now() - t0);
+      console.error("[runSide stream error]", e);
+      break;
+    }
+    metrics(side, rounds, frames, performance.now() - t0, done);
+    if (done) {
+      break;
+    }
+    next = card ?
+      {
+        path: `/skills/${card.skill_name}/submit`,
+        body: {
+          conversation_id: convId,
+          payload: {
+            skill_name: card.skill_name,
+            segments: firstPicks(card)
+          }
+        }
+      }
+      : asked ?
+        {
+          path: "/messages",
+          body: { conversation_id: convId, content: "确认" }
+        }
+        : null;
+  }
+  log(side, "round", done ? "✅ 拿到行程清单" : "⏹ 停下了（没等到清单）", performance.now() - t0);
+  console.log("[runSide finish]", side, "rounds=", rounds, "frames=", frames, "done=", done);
+}
+
+const OFFLINE = {
+  L: { total: 62000, frames: [["round", "第 1 轮：POST /messages"], ["", "⚡ 已锁定需求，正在并行查询交通、酒店与天气…"], ["", "🚄 交通1（北京→上海）：G11 次 10:03出发 …"], ["", "📝 正在生成逐日行程…"], ["", "（行程正文分段推送）"], ["", "### 预算明细 …"], ["itinerary_plans", "清单 {\"status\":\"success\"}"]], rounds: 1, count: 46 },
+  R: { total: 150000, frames: [["round", "第 1 轮：POST /messages（需求 → 目的地介绍）"], ["round", "第 2 轮：POST /messages「确认」"], ["skill_ui", "卡片 train_multi_segment"], ["round", "第 3 轮：POST /skills/train_multi_segment/submit"], ["skill_ui", "卡片 hotel_multi_segment"], ["round", "第 4 轮：POST /skills/hotel_multi_segment/submit"], ["", "（行程正文分段推送）"], ["itinerary_plans", "清单 {\"status\":\"success\"}"]], rounds: 4, count: 118 },
+};
+
+function replay() {
+  ["L", "R"].forEach((side) => {
+    const o = OFFLINE[side];
+    $("log" + side).innerHTML = "";
+    o.frames.forEach(([cls, text], i) => setTimeout(() => log(side, cls, text, (o.total * (i + 1)) / o.frames.length), 250 * (i + 1)));
+    setTimeout(() => metrics(side, o.rounds, o.count + "（示意）", o.total, true), 250 * (o.frames.length + 1));
+  });
+}
+
+async function login() {
+  const username = $("username").value.trim() || ("demo_" + Math.random().toString(16).slice(2, 8));
+  const password = $("password").value || "demo-pass-1234";
+  $("username").value = username;
+  try {
+    let out;
+    try {
+      out = await api("/users/login", { username, password });
+    } catch (e) {
+      out = await api("/users/register", { username, password });
+    }
+    token = out.access_token || out.token || "";
+    setStatus("已登录：" + username);
+  } catch (e) {
+    token = "";
+    setStatus("后端没起，点\"两边一起跑\"看离线回放", "offline");
+  }
+  $("run").disabled = false;
+}
+
+async function run() {
+  $("run").disabled = true;
+  $("logL").innerHTML = "";
+  $("logR").innerHTML = "";
+  if (!token) {
+    replay();
+    $("run").disabled = false;
+    return;
+  }
+  setStatus("两边都在跑…");
+  try {
+    await Promise.all([runSide("L", true), runSide("R", false)]);
+    setStatus("跑完了");
+  } catch (e) {
+    setStatus("出错：" + e.message, "error");
+    console.error("[run all error]", e);
+  }
+  $("run").disabled = false;
+}
+
+$("date").value = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+$("login").addEventListener("click", login);
+$("run").addEventListener("click", run);
+</script>
+
+</body>  <!-- 页面主体，显示的内容都在这结束 -->
+</html>  <!-- 页面根元素结束 -->

@@ -1,0 +1,11 @@
+{
+ "page": null,
+ "url": "http://127.0.0.1:3000/",
+ "root": null,
+ "kind": "software",
+ "category": "AI 旅行规划应用",
+ "primary": "开始规划",
+ "rounds": 3,
+ "start": "2026-11-17T11:09:22.732Z",
+ "by": "gate.mjs --start"
+}

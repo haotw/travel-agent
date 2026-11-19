@@ -1,0 +1,529 @@
+<!DOCTYPE html>  <!-- 声明这是 HTML5 页面 -->
+<html lang="zh-CN">  <!-- 页面根元素，lang 标明是中文 -->
+<head>  <!-- 页面头部：放配置，不显示 -->
+<meta charset="utf-8">  <!-- 页面编码用 UTF-8，中文才不乱码 -->
+<meta name="viewport" content="width=device-width, initial-scale=1">  <!-- 手机上按屏幕宽度显示 -->
+<title>第 3 站 · 流式通路｜途灵 RouteMind 课程成果页</title>  <!-- 浏览器标签页上的标题 -->
+<style>  /* 下面都是这个页面的样式，写在一个文件里，不用引外部文件 */
+  /* 配色：浅色是冷灰纸面，深色是夜里的站台；帧的颜色按 role 分 */
+  :root {  /* :root 的样式 */
+    --paper: #EEF2EE;  /* 变量 --paper：页面底色 */
+    --surface: #F9FBF8;  /* 变量 --surface：卡片底色 */
+    --ink: #1B2433;  /* 变量 --ink：主文字色 */
+    --muted: #5B6878;  /* 变量 --muted：次要文字色 */
+    --rule: #CBD4CD;  /* 变量 --rule：分割线颜色 */
+    --line: #0F6E6A;  /* 变量 --line：主强调色（青绿） */
+    --line-soft: #D3E8E4;  /* 变量 --line-soft：主强调色的浅底 */
+    --signal: #C8402F;  /* 变量 --signal：错误和警示色（红） */
+    --signal-soft: #F6DCD7;  /* 变量 --signal-soft：警示色的浅底 */
+    --amber: #9A6700;  /* 变量 --amber：提醒色（琥珀） */
+    --amber-soft: #F6E7C2;  /* 变量 --amber-soft：提醒色的浅底 */
+    --violet: #5B4BB7;  /* 变量 --violet：辅助色（紫） */
+    --violet-soft: #E4E0F6;  /* 变量 --violet-soft：辅助色的浅底 */
+    --code-bg: #E3E9E4;  /* 变量 --code-bg：代码块底色 */
+    --serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", serif;  /* 变量 --serif：标题字体 */
+    --sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;  /* 变量 --sans：正文字体 */
+    --mono: "JetBrains Mono", "Cascadia Mono", Consolas, Menlo, monospace;  /* 变量 --mono：代码字体 */
+  }  /* 这条样式结束 */
+  @media (prefers-color-scheme: dark) {  /* 系统是深色模式时，换一组颜色 */
+    :root {  /* :root 的样式 */
+      --paper: #0E1623;  /* 变量 --paper：页面底色 */
+      --surface: #152033;  /* 变量 --surface：卡片底色 */
+      --ink: #E5EBE7;  /* 变量 --ink：主文字色 */
+      --muted: #97A4B3;  /* 变量 --muted：次要文字色 */
+      --rule: #2A384D;  /* 变量 --rule：分割线颜色 */
+      --line: #45B8AE;  /* 变量 --line：主强调色（青绿） */
+      --line-soft: #173A3A;  /* 变量 --line-soft：主强调色的浅底 */
+      --signal: #FF6B57;  /* 变量 --signal：错误和警示色（红） */
+      --signal-soft: #3B1F1C;  /* 变量 --signal-soft：警示色的浅底 */
+      --amber: #E9B949;  /* 变量 --amber：提醒色（琥珀） */
+      --amber-soft: #3A3018;  /* 变量 --amber-soft：提醒色的浅底 */
+      --violet: #A99BFF;  /* 变量 --violet：辅助色（紫） */
+      --violet-soft: #2A2547;  /* 变量 --violet-soft：辅助色的浅底 */
+      --code-bg: #0B1220;  /* 变量 --code-bg：代码块底色 */
+    }  /* 这条样式结束 */
+  }  /* 这条样式结束 */
+  * { box-sizing: border-box; }  /* * 的样式：宽高包含内边距和边框 */
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.7 var(--sans); }  /* body 的样式：外边距、背景、文字颜色 */
+  main, .hero-text, footer { max-width: 1160px; margin: 0 auto; padding: 0 24px; }  /* main, .hero-text, fo… 的样式：最大宽度、外边距、内边距 */
+  h1, h2, h3 { font-family: var(--serif); font-weight: 700; letter-spacing: .02em; }  /* h1, h2, h3 的样式：字体、字重、字间距 */
+  h2 { font-size: 1.5rem; margin: 0 0 .4rem; }  /* h2 的样式：字号、外边距 */
+  h3 { font-size: 1.05rem; margin: 0 0 .5rem; }  /* h3 的样式：字号、外边距 */
+  section { padding: 36px 0; border-top: 1px solid var(--rule); }  /* section 的样式：内边距、上边框 */
+  .hint { color: var(--muted); margin: 0 0 1.1rem; max-width: 48em; }  /* .hint 的样式：文字颜色、外边距、最大宽度 */
+  code, pre { font-family: var(--mono); }  /* code, pre 的样式：字体 */
+  button, input, select, textarea { font: inherit; }  /* button, input, selec… 的样式：字体 */
+  :focus-visible { outline: 3px solid var(--line); outline-offset: 2px; }  /* :focus-visible 的样式：外轮廓、outline-offset */
+
+  .route { overflow-x: auto; padding: 28px 24px 8px; }  /* .route 的样式：横向超出怎么办、内边距 */
+  .route ol { list-style: none; display: flex; margin: 0 auto; padding: 0; max-width: 1160px; min-width: 900px; position: relative; }  /* .route ol 的样式：列表样式、布局方式、外边距 */
+  .route ol::before { content: ""; position: absolute; left: 12px; right: 12px; top: 11px; height: 3px; background: var(--line); opacity: .35; }  /* .route ol::before 的样式：伪元素内容、定位方式、距左边 */
+  .route li { flex: 1; text-align: center; position: relative; font-size: .78rem; color: var(--muted); }  /* .route li 的样式：弹性占比、文字对齐、定位方式 */
+  .route li i { display: block; width: 14px; height: 14px; margin: 5px auto 6px; border-radius: 50%; border: 3px solid var(--line); background: var(--paper); position: relative; }  /* .route li i 的样式：布局方式、宽度、高度 */
+  .route li.done i { background: var(--line); }  /* .route li.done i 的样式：背景 */
+  .route li.now i { width: 24px; height: 24px; margin-top: 0; border-color: var(--signal); box-shadow: 0 0 0 4px var(--signal-soft); }  /* .route li.now i 的样式：宽度、高度、上外边距 */
+  .route li.now { color: var(--ink); font-weight: 600; }  /* .route li.now 的样式：文字颜色、字重 */
+  .hero-text { padding-top: 12px; padding-bottom: 30px; }  /* .hero-text 的样式：上内边距、下内边距 */
+  .station { font-family: var(--serif); font-size: 1rem; color: var(--signal); margin: 0; }  /* .station 的样式：字体、字号、文字颜色 */
+  .hero-text h1 { font-size: clamp(2.4rem, 6vw, 4rem); line-height: 1.1; margin: .2rem 0 .6rem; }  /* .hero-text h1 的样式：字号、行高、外边距 */
+  .lede { font-size: 1.15rem; max-width: 36em; margin: 0; }  /* .lede 的样式：字号、最大宽度、外边距 */
+
+  .timetable { width: 100%; border-collapse: collapse; background: var(--surface); }  /* .timetable 的样式：宽度、表格边框合并、背景 */
+  .timetable th, .timetable td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--rule); vertical-align: top; }  /* .timetable th, .time… 的样式：文字对齐、内边距、下边框 */
+  .timetable th { font-weight: 600; color: var(--muted); font-size: .85rem; }  /* .timetable th 的样式：字重、文字颜色、字号 */
+  .timetable td:first-child { font-family: var(--serif); font-size: 1.3rem; color: var(--line); width: 3em; }  /* .timetable td:first-… 的样式：字体、字号、文字颜色 */
+  .timetable td code { display: inline-block; font-size: .85rem; background: var(--code-bg); padding: 1px 6px; border-radius: 4px; margin: 0 4px 4px 0; }  /* .timetable td code 的样式：布局方式、字号、背景 */
+
+  /* 一轮对话的 12 步：真身实线，桩虚线；这一轮真走过的步骤亮起来 */
+  .steps12 { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }  /* .steps12 的样式：列表样式、内边距、外边距 */
+  .steps12 li { border: 2px solid var(--rule); border-radius: 10px; padding: 8px 10px; background: var(--surface); font-size: .85rem; position: relative; transition: border-color .2s, background .2s; }  /* .steps12 li 的样式：边框、圆角、内边距 */
+  .steps12 li b { font-family: var(--serif); color: var(--line); margin-right: 4px; }  /* .steps12 li b 的样式：字体、文字颜色、右外边距 */
+  .steps12 li.stub { border-style: dashed; color: var(--muted); }  /* .steps12 li.stub 的样式：边框样式、文字颜色 */
+  .steps12 li.stub::after { content: "桩"; position: absolute; top: 4px; right: 8px; font-size: .7rem; color: var(--amber); }  /* .steps12 li.stub::af… 的样式：伪元素内容、定位方式、距顶部 */
+  .steps12 li.hit { border-color: var(--line); background: var(--line-soft); color: var(--ink); }  /* .steps12 li.hit 的样式：边框颜色、背景、文字颜色 */
+  .legend { display: flex; gap: 16px; font-size: .85rem; color: var(--muted); margin-top: 10px; }  /* .legend 的样式：布局方式、子元素间距、字号 */
+
+  .connbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }  /* .connbar 的样式：布局方式、放不下就换行、子元素间距 */
+  .pill { font-size: .85rem; padding: 2px 10px; border-radius: 999px; background: var(--code-bg); color: var(--muted); }  /* .pill 的样式：字号、内边距、圆角 */
+  .pill.ok { background: var(--line-soft); color: var(--line); }  /* .pill.ok 的样式：背景、文字颜色 */
+  .pill.off { background: var(--amber-soft); color: var(--amber); }  /* .pill.off 的样式：背景、文字颜色 */
+  input, select, textarea { padding: 6px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); color: var(--ink); min-width: 0; }  /* input, select, texta… 的样式：内边距、边框、圆角 */
+  button { border: 1px solid var(--ink); background: var(--ink); color: var(--paper); border-radius: 8px; padding: 6px 14px; cursor: pointer; }  /* button 的样式：边框、背景、文字颜色 */
+  button.ghost { background: transparent; color: var(--ink); }  /* button.ghost 的样式：背景、文字颜色 */
+  button:disabled { opacity: .4; cursor: default; }  /* button:disabled 的样式：透明度、鼠标样式 */
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }  /* .row 的样式：布局方式、子元素间距、放不下就换行 */
+  .src { font-size: .8rem; color: var(--muted); margin: 6px 0 0; }  /* .src 的样式：字号、文字颜色、外边距 */
+
+  .chat-grid { display: grid; grid-template-columns: 1fr 1.1fr; gap: 24px; align-items: start; }  /* .chat-grid 的样式：布局方式、网格分几列、子元素间距 */
+  .panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; padding: 14px; }  /* .panel 的样式：背景、边框、圆角 */
+  .bubbles { min-height: 220px; max-height: 420px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px; }  /* .bubbles 的样式：最小高度、最大高度、纵向超出怎么办 */
+  .bubble { max-width: 85%; padding: 8px 12px; border-radius: 12px; white-space: pre-wrap; word-break: break-word; }  /* .bubble 的样式：最大宽度、内边距、圆角 */
+  .bubble.user { align-self: flex-end; background: var(--ink); color: var(--paper); border-bottom-right-radius: 4px; }  /* .bubble.user 的样式：align-self、背景、文字颜色 */
+  .bubble.ai { align-self: flex-start; background: var(--paper); border: 1px solid var(--rule); border-bottom-left-radius: 4px; }  /* .bubble.ai 的样式：align-self、背景、边框 */
+  .bubble.ai .status { display: block; font-size: .8rem; color: var(--violet); margin-bottom: 4px; }  /* .bubble.ai .status 的样式：布局方式、字号、文字颜色 */
+  .bubble.err { border-color: var(--signal); color: var(--signal); }  /* .bubble.err 的样式：边框颜色、文字颜色 */
+  .composer { display: flex; gap: 8px; margin-top: 12px; }  /* .composer 的样式：布局方式、子元素间距、上外边距 */
+  .composer textarea { flex: 1; resize: vertical; min-height: 44px; }  /* .composer textarea 的样式：弹性占比、能不能拖动改大小、最小高度 */
+  .samples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }  /* .samples 的样式：布局方式、放不下就换行、子元素间距 */
+  .samples button { font-size: .85rem; padding: 2px 10px; }  /* .samples button 的样式：字号、内边距 */
+
+  .frames { width: 100%; border-collapse: collapse; font-size: .85rem; }  /* .frames 的样式：宽度、表格边框合并、字号 */
+  .frames th, .frames td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--rule); vertical-align: top; }  /* .frames th, .frames … 的样式：文字对齐、内边距、下边框 */
+  .frames th { color: var(--muted); font-weight: 600; }  /* .frames th 的样式：文字颜色、字重 */
+  .frames td:first-child { font-family: var(--mono); color: var(--muted); white-space: nowrap; }  /* .frames td:first-chi… 的样式：字体、文字颜色、空白和换行怎么处理 */
+  .frames td:last-child { font-family: var(--mono); word-break: break-all; }  /* .frames td:last-chil… 的样式：字体、长单词怎么断行 */
+  .chip { display: inline-block; font: 600 .75rem var(--mono); padding: 1px 8px; border-radius: 999px; }  /* .chip 的样式：布局方式、字体、内边距 */
+  .chip.assistant { background: var(--line-soft); color: var(--line); }  /* .chip.assistant 的样式：背景、文字颜色 */
+  .chip.skills { background: var(--violet-soft); color: var(--violet); }  /* .chip.skills 的样式：背景、文字颜色 */
+  .chip.done { background: var(--ink); color: var(--paper); }  /* .chip.done 的样式：背景、文字颜色 */
+  .chip.error, .chip.end { background: var(--signal-soft); color: var(--signal); }  /* .chip.error, .chip.e… 的样式：背景、文字颜色 */
+  .chip.other { background: var(--amber-soft); color: var(--amber); }  /* .chip.other 的样式：背景、文字颜色 */
+  pre { background: var(--code-bg); padding: 12px 14px; border-radius: 8px; overflow-x: auto; font-size: .8rem; line-height: 1.55; margin: 0; white-space: pre-wrap; word-break: break-all; max-height: 260px; overflow-y: auto; }  /* pre 的样式：背景、内边距、圆角 */
+  .stack { display: grid; gap: 14px; }  /* .stack 的样式：布局方式、子元素间距 */
+
+  footer { padding-top: 24px; padding-bottom: 48px; color: var(--muted); border-top: 1px solid var(--rule); }  /* footer 的样式：上内边距、下内边距、文字颜色 */
+  @media (max-width: 900px) {  /* 屏幕窄的时候换一种排法 */
+    .chat-grid { grid-template-columns: 1fr; }  /* .chat-grid 的样式：网格分几列 */
+    .steps12 { grid-template-columns: repeat(3, 1fr); }  /* .steps12 的样式：网格分几列 */
+  }  /* 这条样式结束 */
+  @media (prefers-reduced-motion: reduce) {  /* 满足这个媒体条件时才生效 */
+    * { transition: none !important; }  /* * 的样式：过渡动画 */
+  }  /* 这条样式结束 */
+</style>  <!-- 样式结束 -->
+</head>  <!-- 页面头部：放配置，不显示结束 -->
+<body>  <!-- 页面主体，显示的内容都在这 -->
+
+<header>  <!-- 页面头部区域 -->
+  <nav class="route" aria-label="课程路线"><ol id="route"></ol></nav>  <!-- 导航区，样式类 route -->
+  <div class="hero-text">  <!-- 一个容器，样式类 hero-text -->
+    <p class="station">第 3 站</p>  <!-- 一段说明文字，样式类 station -->
+    <h1>流式对话通路</h1>  <!-- 大标题：流式对话通路 -->
+    <p class="lede">发一句话，后台判断它要干什么、去跑，回复一帧一帧推回来。Agent 还没写，执行器先把你的话原样回显——但每一帧是怎么来的，现在就能看清楚。</p>  <!-- 一段说明文字，样式类 lede -->
+  </div>  <!-- 一个容器结束 -->
+</header>  <!-- 页面头部区域结束 -->
+
+<main>  <!-- 页面主要内容 -->
+  <section aria-labelledby="built-title">  <!-- 一块内容区 -->
+    <h2 id="built-title">这一章搭了什么</h2>  <!-- 小节标题：这一章搭了什么 -->
+    <table class="timetable">  <!-- 表格，样式类 timetable -->
+      <thead><tr><th>环节</th><th>交付的文件</th><th>它管什么</th></tr></thead>  <!-- 表头 -->
+      <tbody id="builtRows"></tbody>  <!-- 表体，内容由脚本填，脚本按 id=builtRows 找它 -->
+    </table>  <!-- 表格结束 -->
+  </section>  <!-- 一块内容区结束 -->
+
+  <section aria-labelledby="steps-title">  <!-- 一块内容区 -->
+    <h2 id="steps-title">一轮对话的 12 步</h2>  <!-- 小节标题：一轮对话的 12 步 -->
+    <p class="hint">这是后台任务 <code>_produce</code> 的顺序。虚线的几步还是最小桩，后面章节一个个换成真身。发完一句话，这一轮实际推出过帧的步骤会亮起来。</p>  <!-- 一段说明文字，样式类 hint -->
+    <ol class="steps12" id="steps12"></ol>  <!-- 有序列表，脚本按 id=steps12 找它 -->
+    <div class="legend"><span>实线：真身</span><span>虚线：最小桩</span><span>亮起：这一轮推出过帧</span></div>  <!-- 一个容器，样式类 legend -->
+  </section>  <!-- 一块内容区结束 -->
+
+  <section aria-labelledby="live-title">  <!-- 一块内容区 -->
+    <h2 id="live-title">跟 AI 说句话</h2>  <!-- 小节标题：跟 AI 说句话 -->
+    <p class="hint">先在项目根目录 <code>uv run python -m app.run</code> 起服务。连不上的时候，发送会换成离线回放，帧的内容和本章演示脚本的预期输出一致。</p>  <!-- 一段说明文字，样式类 hint -->
+    <div class="connbar">  <!-- 一个容器，样式类 connbar -->
+      <label>后端地址 <input id="baseInput" value="http://127.0.0.1:8000" spellcheck="false"></label>  <!-- 输入框的标签 -->
+      <button class="ghost" id="pingBtn" type="button">检测连接</button>  <!-- 按钮：检测连接 -->
+      <span class="pill" id="connState">还没检测</span>  <!-- 行内小块，脚本按 id=connState 找它 -->
+    </div>  <!-- 一个容器结束 -->
+    <div class="row">  <!-- 一个容器，样式类 row -->
+      <input id="username" placeholder="用户名" autocomplete="username" aria-label="用户名">  <!-- 输入框：用户名 -->
+      <input id="email" placeholder="邮箱（注册才要）" autocomplete="email" aria-label="邮箱">  <!-- 输入框：邮箱（注册才要） -->
+      <input id="password" type="password" placeholder="密码，至少 6 位" autocomplete="current-password" aria-label="密码">  <!-- 输入框：密码，至少 6 位 -->
+      <button class="ghost" id="registerBtn" type="button">注册</button>  <!-- 按钮：注册 -->
+      <button id="loginBtn" type="button">登录</button>  <!-- 按钮：登录 -->
+      <span class="pill" id="authState">没登录</span>  <!-- 行内小块，脚本按 id=authState 找它 -->
+    </div>  <!-- 一个容器结束 -->
+    <div class="row" style="margin-top:10px">  <!-- 一个容器，样式类 row -->
+      <label>会话 <select id="convSelect" aria-label="选择会话"><option value="">先登录</option></select></label>  <!-- 输入框的标签 -->
+      <button class="ghost" id="newConvBtn" type="button">新建会话</button>  <!-- 按钮：新建会话 -->
+    </div>  <!-- 一个容器结束 -->
+    <p class="src" id="accountSrc"></p>  <!-- 一段说明文字，脚本按 id=accountSrc 找它 -->
+
+    <div class="chat-grid" style="margin-top:18px">  <!-- 一个容器，样式类 chat-grid -->
+      <div class="panel">  <!-- 一个容器，样式类 panel -->
+        <h3>聊天</h3>  <!-- 面板标题：聊天 -->
+        <div class="bubbles" id="bubbles" aria-live="polite"></div>  <!-- 一个容器，脚本按 id=bubbles 找它 -->
+        <div class="composer">  <!-- 一个容器，样式类 composer -->
+          <textarea id="msgInput" placeholder="说点什么，比如：五一想从北京去杭州玩三天" aria-label="消息"></textarea>  <!-- 多行输入框，脚本按 id=msgInput 找它 -->
+          <button id="sendBtn" type="button">发送</button>  <!-- 按钮：发送 -->
+        </div>  <!-- 一个容器结束 -->
+        <div class="samples" id="samples"></div>  <!-- 一个容器，脚本按 id=samples 找它 -->
+      </div>  <!-- 一个容器结束 -->
+      <div class="stack">  <!-- 一个容器，样式类 stack -->
+        <div class="panel">  <!-- 一个容器，样式类 panel -->
+          <h3>收到的帧</h3>  <!-- 面板标题：收到的帧 -->
+          <table class="frames">  <!-- 表格，样式类 frames -->
+            <thead><tr><th>到达</th><th>role</th><th>content</th></tr></thead>  <!-- 表头 -->
+            <tbody id="frameRows"><tr><td colspan="3">发一句话，这里按到达顺序列出每一帧。</td></tr></tbody>  <!-- 表体，内容由脚本填，脚本按 id=frameRows 找它 -->
+          </table>  <!-- 表格结束 -->
+          <p class="src" id="frameSrc"></p>  <!-- 一段说明文字，脚本按 id=frameSrc 找它 -->
+        </div>  <!-- 一个容器结束 -->
+        <div class="panel">  <!-- 一个容器，样式类 panel -->
+          <h3>原始 data: 行</h3>  <!-- 面板标题：原始 data: 行 -->
+          <pre id="rawLines">—</pre>  <!-- 原样显示的文本块，脚本按 id=rawLines 找它 -->
+        </div>  <!-- 一个容器结束 -->
+        <div class="panel">  <!-- 一个容器，样式类 panel -->
+          <h3>发完以后拉的历史消息</h3>  <!-- 面板标题：发完以后拉的历史消息 -->
+          <pre id="history">—</pre>  <!-- 原样显示的文本块，脚本按 id=history 找它 -->
+        </div>  <!-- 一个容器结束 -->
+      </div>  <!-- 一个容器结束 -->
+    </div>  <!-- 一个容器结束 -->
+  </section>  <!-- 一块内容区结束 -->
+</main>  <!-- 页面主要内容结束 -->
+
+<footer>下一站：状态与记忆——七步状态机的 TravelState、短期和长期记忆、推进和回退的工具。</footer>  <!-- 页面底部说明 -->
+
+<script>  // 下面都是页面脚本，不引框架，直接操作 DOM
+  const STATIONS = ["工程骨架", "用户与会话", "流式通路", "状态与记忆", "MCP 工具", "Agent 装配", "对话执行器",  // 算出 STATIONS
+    "交通卡片", "航班与住宿", "行程清单", "快速通道", "测试交付", "前端骨架", "技能卡片", "全栈联调"];  // 一段文字
+  const CURRENT = 3;  // CURRENT 初始值是 3
+
+  const BUILT = [  // BUILT 是一个数组
+    ["1", ["app/core/events.py"], "一帧就是 role、content、code；七种 role 是前后端约定"],  // 一条数据
+    ["2", ["app/core/event_stream.py"], "后台 push、接口 async for；用独一无二的对象收尾"],  // 一条数据
+    ["3", ["app/utils/llm_factory.py"], "千问对话、DeepSeek 辅助，参数只写一份"],  // 一条数据
+    ["4", ["app/core/intent.py"], "确认语、查票、问天气查词表，不问模型"],  // 一条数据
+    ["5", ["app/agents/routers/chat_router.py"], "要不要走规划，带上最近 4 条对话问千问"],  // 一条数据
+    ["6", ["app/services/chat_contract_service.py", "+ 4 个最小桩"], "后台任务、会话锁、12 步、出错也收尾"],  // 一条数据
+    ["7", ["app/api/v1/messages.py", "app/main.py"], "SSE：data: + JSON + 空行；三个防缓冲的头"],  // 一条数据
+  ];  // 数组结束
+
+  // 12 步：stub 表示本章还是最小桩
+  const STEPS = [  // 常量 STEPS：后处理的步骤清单
+    [1, "定会话标题", false], [2, "存用户消息", false], [3, "取最近 4 条", false],  // 第 1 毫秒到一帧 定会话标题
+    [4, "判断要不要规划", false], [5, "直查", true], [6, "推正在规划、skills", false],  // 第 4 毫秒到一帧 判断要不要规划
+    [7, "快速通道", true], [8, "执行器", true], [9, "行程清单", true],  // 第 7 毫秒到一帧 快速通道
+    [10, "写回状态机", true], [11, "推 done", false], [12, "存回复、关流", false],  // 第 10 毫秒到一帧 写回状态机
+  ];  // 数组结束
+
+  // 离线回放用的两种帧序列，和 6.8、7.6 两个演示脚本的预期输出一致
+  const ECHO = "（执行器还没接上，先原样回显）";  // 算出 ECHO
+  function offlineFrames(text) {  // 函数 offlineFrames：按这句话挑一组离线回放的帧
+    const planning = /玩|旅行|旅游|规划|行程|几天|天/.test(text);  // 算出 planning
+    const frames = [];  // frames 是一个数组
+    if (planning) {  // 条件成立才进来
+      frames.push({ role: "assistant", content: "✈️ 正在为您规划行程，请稍候…\n" });  // 调 push
+      frames.push({ role: "skills", content: { skill_name: "search_destination_guide", title: "目的地攻略", desc: "了解目的地的玩法" } });  // 调 push
+      frames.push({ role: "skills", content: { skill_name: "itinerary_planning", title: "行程规划", desc: "正在为您制定行程" } });  // 调 push
+    }  // 这段结束
+    frames.push({ role: "assistant", content: ECHO + text });  // 调 push
+    frames.push({ role: "done", content: "finish", code: 200 });  // 调 push
+    return frames;  // 把结果返回
+  }  // 这段结束
+
+  const $ = (id) => document.getElementById(id);  // 小函数 $：按 id 取元素的简写
+  const TOKEN_KEY = "routemind_ch3_token";  // 常量 TOKEN_KEY：令牌在浏览器里存的键名
+  let token = "";  // token 初始值是 ""
+  let offline = false;  // offline 初始值是 false
+  let offlineHistory = {};  // offlineHistory 是一个对象
+
+  function renderStatic() {  // 函数 renderStatic：画页面上不变的部分
+    $("route").innerHTML = STATIONS.map((name, i) => {  // 把拼好的内容放进页面
+      const no = i + 1;  // 算出 no
+      const cls = no < CURRENT ? "done" : no === CURRENT ? "now" : "";  // 算出 cls
+      return `<li class="${cls}"${no === CURRENT ? ' aria-current="step"' : ""}><i></i>${no} ${name}</li>`;  // 把结果返回
+    }).join("");  // 接着写上面的内容
+    $("builtRows").innerHTML = BUILT.map(([no, files, what]) =>  // 把拼好的内容放进页面
+      `<tr><td>${no}</td><td>${files.map((f) => `<code>${f}</code>`).join("")}</td><td>${what}</td></tr>`).join("");  // 一段文字
+    $("steps12").innerHTML = STEPS.map(([no, name, stub]) =>  // 把拼好的内容放进页面
+      `<li class="${stub ? "stub" : ""}" data-step="${no}"><b>${no}</b>${name}</li>`).join("");  // 一段文字
+    ["你好呀", "五一想从北京去杭州玩三天，两个大人", "确认"].forEach((t) => {  // 一条数据
+      const b = document.createElement("button");  // 新建一个 <button>，存到 b
+      b.type = "button";  // 更新 b.type
+      b.className = "ghost";  // 设置样式类名
+      b.textContent = t;  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+      b.addEventListener("click", () => { $("msgInput").value = t; });  // 给按钮绑点击事件
+      $("samples").appendChild(b);  // 把元素加到页面上
+    });  // 回调结束
+  }  // 这段结束
+
+  function baseUrl() { return $("baseInput").value.trim().replace(/\/+$/, ""); }  // 函数 baseUrl：读页面上填的后端地址
+  function setConn(state, text) { $("connState").className = `pill ${state}`; $("connState").textContent = text; }  // 函数 setConn：更新连接状态
+  function authHeaders() {  // 函数 authHeaders：拼带令牌的请求头
+    return { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) };  // 把结果返回
+  }  // 这段结束
+
+  async function fetchWithTimeout(url, options = {}, ms = 2500) {  // 异步函数 fetchWithTimeout：带超时的 fetch
+    const ctrl = new AbortController();  // 新建对象，存到 ctrl
+    const timer = setTimeout(() => ctrl.abort(), ms);  // 算出 timer
+    try {  // 可能出错的放这里，比如后端没起
+      return await fetch(url, { ...options, signal: ctrl.signal });  // 把结果返回
+    } finally {  // 不管成没成功都走这里
+      clearTimeout(timer);  // 调 clearTimeout
+    }  // 这段结束
+  }  // 这段结束
+
+  // 普通 JSON 请求：连不上就切到离线
+  async function api(method, path, body) {  // 异步函数 api：发请求的小封装，自动带令牌、拆 {code,msg,data}
+    try {  // 可能出错的放这里，比如后端没起
+      const resp = await fetchWithTimeout(baseUrl() + path, { method, headers: authHeaders(), body: body ? JSON.stringify(body) : undefined });  // 发请求，响应存到 resp
+      const json = await resp.json().catch(() => null);  // 把响应体解析成 JSON，存到 json
+      offline = false;  // 更新 offline
+      setConn("ok", "已连上");  // 调 setConn：更新连接状态
+      return { status: resp.status, json };  // 把结果返回
+    } catch {  // 出错了走这里
+      offline = true;  // 更新 offline
+      setConn("off", "没连上，用离线回放");  // 调 setConn：更新连接状态
+      return null;  // 把结果返回
+    }  // 这段结束
+  }  // 这段结束
+
+  function saveToken(t) {  // 函数 saveToken：记下令牌，刷新页面还在
+    token = t || "";  // 更新 token
+    try { localStorage.setItem(TOKEN_KEY, token); } catch { /* 浏览器不让存就只放内存 */ }  // 可能出错的放这里，比如后端没起
+    $("authState").className = `pill ${token ? "ok" : ""}`;  // 设置样式类名
+    $("authState").textContent = token ? (offline ? "已登录（离线）" : "已登录") : "没登录";  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+  }  // 这段结束
+
+  async function auth(kind) {  // 异步函数 auth：登录或注册
+    const username = $("username").value.trim() || "demo_user";  // 取页面上的元素，存到 username
+    const body = kind === "register"  // 算出 body
+      ? { username, email: $("email").value.trim(), password: $("password").value }  // 接着写上面的内容
+      : { username, password: $("password").value };  // 接着写上面的内容
+    const res = await api("POST", `/api/v1/users/${kind}`, body);  // 调后端接口，结果存到 res
+    if (!res) {  // 条件成立才进来
+      saveToken("offline-demo-token");  // 调 saveToken：记下令牌，刷新页面还在
+      $("accountSrc").textContent = "离线回放：后端没连上，令牌是假的";  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+      fillConvs([{ id: "offline-conv", title: "新对话" }]);  // 调 fillConvs：把会话列表填进下拉框
+      return;  // 到这就结束
+    }  // 这段结束
+    $("accountSrc").textContent = res.status === 200 ? "来自本机后端" : `HTTP ${res.status}：${res.json?.msg || "失败"}`;  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+    if (res.status === 200) {  // 条件成立才进来
+      saveToken(res.json.data.access_token);  // 调 saveToken：记下令牌，刷新页面还在
+      loadConvs();  // 调 loadConvs：拉当前用户的会话列表
+    }  // 这段结束
+  }  // 这段结束
+
+  function fillConvs(items) {  // 函数 fillConvs：把会话列表填进下拉框
+    const sel = $("convSelect");  // 取页面上的元素，存到 sel
+    sel.textContent = "";  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+    if (!items.length) {  // 条件成立才进来
+      sel.innerHTML = '<option value="">还没有会话，点"新建会话"</option>';  // 把拼好的内容放进页面
+      return;  // 到这就结束
+    }  // 这段结束
+    items.forEach((c) => {  // 调 forEach
+      const opt = document.createElement("option");  // 新建一个 <option>，存到 opt
+      opt.value = c.id;  // 设置输入框的值
+      opt.textContent = `${c.title} · ${String(c.id).slice(0, 8)}`;  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+      sel.appendChild(opt);  // 把元素加到页面上
+    });  // 回调结束
+  }  // 这段结束
+
+  async function loadConvs() {  // 异步函数 loadConvs：拉当前用户的会话列表
+    if (!token) return;  // 条件成立就提前返回
+    const res = await api("GET", "/api/v1/conversations");  // 调后端接口，结果存到 res
+    if (res && res.status === 200) fillConvs(res.json.data || []);  // 条件成立才执行后面这句
+    else if (res && res.status === 401) saveToken("");  // 否则执行这句
+  }  // 这段结束
+
+  async function newConv() {  // 异步函数 newConv：新建一个会话并选中
+    if (!token) { $("accountSrc").textContent = "先登录"; return; }  // 条件成立才执行后面这句
+    const res = await api("POST", "/api/v1/conversations", {});  // 调后端接口，结果存到 res
+    if (!res) { fillConvs([{ id: "offline-conv", title: "新对话" }]); return; }  // 条件成立才执行后面这句
+    await loadConvs();  // 等它跑完再往下走
+    if (res.status === 200) $("convSelect").value = res.json.data.id;  // 条件成立才执行后面这句
+  }  // 这段结束
+
+  // 聊天气泡
+  function addBubble(kind, text) {  // 函数 addBubble：加一个聊天气泡
+    const div = document.createElement("div");  // 新建一个 <div>，存到 div
+    div.className = `bubble ${kind}`;  // 设置样式类名
+    div.textContent = text;  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+    $("bubbles").appendChild(div);  // 把元素加到页面上
+    $("bubbles").scrollTop = $("bubbles").scrollHeight;  // 滚到最底部，新内容看得见
+    return div;  // 把结果返回
+  }  // 这段结束
+
+  function resetRound() {  // 函数 resetRound：清掉上一轮的显示
+    $("frameRows").textContent = "";  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+    $("rawLines").textContent = "";  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+    $("history").textContent = "等这一轮结束……";  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+    document.querySelectorAll("[data-step]").forEach((el) => el.classList.remove("hit"));  // 加减样式类名
+  }  // 这段结束
+
+  // 每来一帧：列进表、记原始行、更新气泡、点亮对应的步骤
+  function onFrame(frame, raw, startedAt, bubble) {  // 函数 onFrame：收到一帧后更新页面
+    const ms = Math.round(performance.now() - startedAt);  // 记下当前时间，存到 ms，算耗时用
+    const tr = document.createElement("tr");  // 新建一个 <tr>，存到 tr
+    const role = frame.role || "?";  // 算出 role
+    const known = ["assistant", "skills", "done", "error", "end"].includes(role);  // 算出 known
+    const content = typeof frame.content === "string" ? frame.content : JSON.stringify(frame.content);  // 算出 content
+    tr.innerHTML = `<td>+${ms}ms</td><td><span class="chip ${known ? role : "other"}"></span></td><td></td>`;  // 把拼好的内容放进页面
+    tr.children[1].firstChild.textContent = role;  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+    tr.children[2].textContent = content + (frame.code !== undefined ? `  （code=${frame.code}）` : "");  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+    $("frameRows").appendChild(tr);  // 把元素加到页面上
+    $("rawLines").textContent += raw + "\n\n";  // 调 $：按 id 取元素的简写
+
+    if (role === "assistant") {  // 条件成立才进来
+      bubble.querySelector(".text").textContent += frame.content || "";  // 调 querySelector
+      if ((frame.content || "").startsWith(ECHO)) light(8);  // 条件成立才执行后面这句
+      else light(6);  // 否则执行这句
+    } else if (role === "skills") {  // 不然再看这个条件
+      bubble.querySelector(".status").textContent = `${frame.content.title}：${frame.content.desc}`;  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+      light(6);  // 调 light：把走到的那一步点亮
+    } else if (role === "error") {  // 不然再看这个条件
+      bubble.classList.add("err");  // 加减样式类名
+      bubble.querySelector(".text").textContent += `\n${frame.content}`;  // 调 querySelector
+    } else if (role === "done") {  // 不然再看这个条件
+      [1, 2, 3, 4, 11, 12].forEach(light);  // 一条数据
+    }  // 这段结束
+    $("bubbles").scrollTop = $("bubbles").scrollHeight;  // 滚到最底部，新内容看得见
+  }  // 这段结束
+  function light(no) {  // 函数 light：把走到的那一步点亮
+    const el = document.querySelector(`[data-step="${no}"]`);  // 算出 el
+    if (el) el.classList.add("hit");  // 条件成立才执行后面这句
+  }  // 这段结束
+
+  function aiBubble() {  // 函数 aiBubble：拿到或新建 AI 的气泡
+    const b = addBubble("ai", "");  // 算出 b
+    b.innerHTML = '<span class="status"></span><span class="text"></span>';  // 把拼好的内容放进页面
+    return b;  // 把结果返回
+  }  // 这段结束
+
+  // 真发：fetch 发 POST，自己读响应体、按空行切帧
+  async function sendLive(convId, text, bubble, startedAt) {  // 异步函数 sendLive：连真后端发消息并读帧
+    const resp = await fetch(`${baseUrl()}/api/v1/messages`, {  // 发请求，响应存到 resp
+      method: "POST", headers: authHeaders(), body: JSON.stringify({ conversation_id: convId, content: text }),  // method 这一项
+    });  // 回调结束
+    if (!resp.ok || !(resp.headers.get("content-type") || "").includes("text/event-stream")) {  // 条件成立才进来
+      const json = await resp.json().catch(() => null);  // 把响应体解析成 JSON，存到 json
+      bubble.classList.add("err");  // 加减样式类名
+      bubble.querySelector(".text").textContent = `HTTP ${resp.status}：${json?.msg || "请求失败"}`;  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+      $("frameSrc").textContent = "开流之前就被挡下来了（令牌或会话归属不对），所以收到的是普通 JSON，不是帧";  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+      return;  // 到这就结束
+    }  // 这段结束
+    $("frameSrc").textContent = "来自本机后端";  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+    const reader = resp.body.getReader();  // 拿到响应流的读取器，一段段读，存到 reader
+    const decoder = new TextDecoder();  // 建解码器，把字节转成文字，存到 decoder
+    let buffer = "";  // buffer 初始值是 ""
+    for (;;) {  // 循环
+      const { value, done } = await reader.read();  // 解构赋值，一次取出 value, done
+      if (done) break;  // 条件成立就跳出循环
+      buffer += decoder.decode(value, { stream: true });  // 更新 buffer
+      let cut;  // 先声明 cut，后面再赋值
+      while ((cut = buffer.indexOf("\n\n")) >= 0) {  // 只要条件成立就一直转
+        const block = buffer.slice(0, cut);  // 算出 block
+        buffer = buffer.slice(cut + 2);  // 更新 buffer
+        block.split("\n").filter((ln) => ln.startsWith("data: ")).forEach((ln) => {  // 调 split
+          try { onFrame(JSON.parse(ln.slice(6)), ln, startedAt, bubble); } catch { /* 半截的行等下一块 */ }  // 可能出错的放这里，比如后端没起
+        });  // 回调结束
+      }  // 这段结束
+    }  // 这段结束
+    const res = await api("GET", `/api/v1/messages?conversation_id=${encodeURIComponent(convId)}`);  // 调后端接口，结果存到 res
+    $("history").textContent = res  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+      ? JSON.stringify((res.json?.data?.messages || []).map((m) => ({ role: m.role, content: m.content })), null, 2)  // 接着写上面的内容
+      : "拉历史失败";  // 接着写上面的内容
+  }  // 这段结束
+
+  // 离线回放：照着预期输出一帧帧放，每帧之间停一下，看得出先后
+  async function sendOffline(convId, text, bubble, startedAt) {  // 异步函数 sendOffline：按离线数据回放
+    $("frameSrc").textContent = "离线回放（后端没连上）：帧的内容和本章演示脚本的预期输出一致";  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+    for (const frame of offlineFrames(text)) {  // 挨个遍历 offlineFrames(text…
+      await new Promise((r) => setTimeout(r, 180));  // 等它跑完再往下走
+      const shown = { ...frame };  // 算出 shown
+      const raw = `data: ${JSON.stringify(shown)}`;  // 算出 raw
+      onFrame(frame, raw, startedAt, bubble);  // 调 onFrame：收到一帧后更新页面
+    }  // 这段结束
+    const list = offlineHistory[convId] || (offlineHistory[convId] = []);  // 算出 list
+    list.push({ role: "user", content: text }, { role: "assistant", content: ECHO + text });  // 调 push
+    $("history").textContent = JSON.stringify(list, null, 2);  // 设置显示的文字；用 textContent 不会被当成 HTML 执行
+  }  // 这段结束
+
+  async function send() {  // 异步函数 send：发一句话并读回复
+    const text = $("msgInput").value.trim();  // 取页面上的元素，存到 text
+    const convId = $("convSelect").value;  // 取页面上的元素，存到 convId
+    if (!text) return;  // 条件成立就提前返回
+    if (!token || !convId) { $("accountSrc").textContent = "先登录，再新建或选一个会话"; return; }  // 条件成立才执行后面这句
+    $("sendBtn").disabled = true;  // 设置按钮能不能点
+    resetRound();  // 调 resetRound：清掉上一轮的显示
+    addBubble("user", text);  // 调 addBubble：加一个聊天气泡
+    $("msgInput").value = "";  // 设置输入框的值
+    const bubble = aiBubble();  // 算出 bubble
+    const startedAt = performance.now();  // 记下当前时间，存到 startedAt，算耗时用
+    try {  // 可能出错的放这里，比如后端没起
+      if (offline || convId === "offline-conv") await sendOffline(convId, text, bubble, startedAt);  // 条件成立才执行后面这句
+      else await sendLive(convId, text, bubble, startedAt);  // 否则执行这句
+    } catch {  // 出错了走这里
+      offline = true;  // 更新 offline
+      setConn("off", "没连上，用离线回放");  // 调 setConn：更新连接状态
+      await sendOffline(convId, text, bubble, startedAt);  // 等它跑完再往下走
+    } finally {  // 不管成没成功都走这里
+      $("sendBtn").disabled = false;  // 设置按钮能不能点
+    }  // 这段结束
+  }  // 这段结束
+
+  async function ping() {  // 异步函数 ping：测一下后端连不连得上
+    try {  // 可能出错的放这里，比如后端没起
+      const resp = await fetchWithTimeout(baseUrl() + "/");  // 发请求，响应存到 resp
+      offline = !resp.ok;  // 更新 offline
+      setConn(resp.ok ? "ok" : "off", resp.ok ? "已连上" : `连上了，但返回 ${resp.status}`);  // 调 setConn：更新连接状态
+    } catch {  // 出错了走这里
+      offline = true;  // 更新 offline
+      setConn("off", "没连上，用离线回放");  // 调 setConn：更新连接状态
+    }  // 这段结束
+  }  // 这段结束
+
+  function bind() {  // 函数 bind：给按钮绑事件
+    $("pingBtn").addEventListener("click", ping);  // 给按钮绑点击事件
+    $("registerBtn").addEventListener("click", () => auth("register"));  // 给按钮绑点击事件
+    $("loginBtn").addEventListener("click", () => auth("login"));  // 给按钮绑点击事件
+    $("newConvBtn").addEventListener("click", newConv);  // 给按钮绑点击事件
+    $("sendBtn").addEventListener("click", send);  // 给按钮绑点击事件
+    $("msgInput").addEventListener("keydown", (e) => {  // 给按钮绑点击事件
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }  // 条件成立才执行后面这句
+    });  // 回调结束
+  }  // 这段结束
+
+  async function start() {  // 异步函数 start：页面加载完先跑这个
+    renderStatic();  // 调 renderStatic：画页面上不变的部分
+    bind();  // 调 bind：给按钮绑事件
+    await ping();  // 等它跑完再往下走
+    try { token = localStorage.getItem(TOKEN_KEY) || ""; } catch { token = ""; }  // 可能出错的放这里，比如后端没起
+    if (token && !offline && token !== "offline-demo-token") { saveToken(token); loadConvs(); }  // 条件成立才执行后面这句
+    else if (token) saveToken("");  // 否则执行这句
+  }  // 这段结束
+  start();  // 调 start：页面加载完先跑这个
+</script>  <!-- 脚本结束 -->
+</body>  <!-- 页面主体，显示的内容都在这结束 -->
+</html>  <!-- 页面根元素结束 -->

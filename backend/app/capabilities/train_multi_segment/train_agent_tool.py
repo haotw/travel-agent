@@ -1,0 +1,287 @@
+"""多段高铁卡片的数据：同时查每一段的车次，拼成卡片要的数据；用户提交后核对选的对不对
+
+  1. 数据是真的：直接用项目里已有的 12306 工具（get-tickets）查真实车次，不写假数据；
+  2. 几段同时查（asyncio.gather），总共只等最慢的那一段；
+  3. 这里只负责拼数据：拿原文 → parse_ticket_rows 解析 → 拼成 TrainMultiSegmentPayload；
+  4. 不检查时间：不比较到站和发车的先后，不逐段确认，也不锁票；
+  5. 提交时只核对 segment_id、option_id 在不在候选里（option_id = 车次-发车时刻-到达站，
+     因为同一段里车次号可能重复），也不检查时间
+"""
+import asyncio  # asyncio：各段一起查
+from typing import Any, Optional  # 类型提示
+
+from langchain_core.tools import BaseTool  # 工具基类
+
+from app.capabilities.base import PayloadCache  # 提交核对用的缓存
+from app.capabilities.train_multi_segment.train_skill_schema import (  # 高铁卡片的几个结构
+    TRAIN_MULTI_SEGMENT_SKILL,  # 卡片名字
+    TrainLeg,  # 一段的查询参数
+    TrainMultiSegmentPayload,  # 整张卡片
+    TrainOption,  # 一个候选车次
+    TrainSegment,  # 一段的候选
+    TrainSubmitPayload,  # 提交的内容
+    TrainSubmitResult,  # 提交的结果
+)  # 导入写完了
+from app.tools.mcp_tools import get_all_mcp_tools  # 取全部 MCP 工具
+from app.tools.mcp_parsers import parse_ticket_rows  # 解析 12306 文本
+from app.utils.logger import app_logger  # 全项目共用的日志对象
+
+# 席别的优先顺序和 mcp_parsers._SEAT_ORDER 一样，保证取到的是同一档票价
+_SEAT_PRIORITY = ("二等座", "硬座", "一等座", "硬卧", "软卧", "无座")
+
+# 查询工具找一次就存起来，几段同时查时共用同一个工具
+_QUERY_TOOL: Optional[BaseTool] = None
+
+# 最近一次发给前端的候选：提交时就拿它来核对（前端显示的就是这一份）
+# 按 cache_key 分开存（交通步传会话 id），几个会话同时用也不会互相覆盖。
+# 以前是一个全局变量，几个人同时用时会互相覆盖，提交时核对到的是别人的候选
+_PAYLOAD_CACHE: PayloadCache[TrainMultiSegmentPayload] = PayloadCache("train")
+
+
+# 取缓存的卡片，提交核对用
+def get_cached_payload(cache_key: Optional[str] = None) -> Optional[TrainMultiSegmentPayload]:
+    """取这个会话最近一次发给前端的候选（提交时核对用），没有就返回 None"""
+    return _PAYLOAD_CACHE.get(cache_key)  # 按会话取
+
+
+def train_score(minutes: int, price: float) -> float:  # 打分：越小越好，耗时为主，价格为辅
+    """给一趟车打分：历时（分钟）+ 票价/10（1 分钟大约算 0.1 元），越低越好
+
+    状态机的自动代选（train_flow._pick_best）和快速通道（express._pick_train）都用这个函数，
+    同一批候选两边挑出来的是同一趟车
+    """
+    return minutes + float(price) / 10  # 分钟数加票价的十分之一
+
+
+async def _resolve_query_tool() -> Optional[BaseTool]:  # 找 12306 的查票工具
+    """找到 12306 查车票的工具：看它的必填参数有没有 date、fromStation、toStation，不写死工具名
+
+    要用 get_all_mcp_tools() 拿到的原始工具，因为这里要解析 12306 返回的完整原文
+    """
+    global _QUERY_TOOL  # 要改模块级变量，声明一下
+    if _QUERY_TOOL is not None:  # 之前找到过
+        return _QUERY_TOOL  # 直接用
+    # get-interline-tickets（中转票）的必填参数也正好是这三个（见 tests/fixtures/mcp_samples/_tools.json），
+    # 只按参数认的话，哪个排在前面就用哪个；中转票的返回格式不一样，解析出来是 0 趟。所以先按名字找 get-tickets
+    for item in sorted(await get_all_mcp_tools(), key=lambda t: getattr(t, "name", "") != "get-tickets"):
+        schema = item.args_schema if isinstance(item.args_schema, dict) else {}  # 取工具的参数说明
+        # 按"必须有 date、fromStation、toStation 三个参数"来认 12306 的工具，不写死工具名
+        if {"date", "fromStation", "toStation"} <= set(schema.get("required") or []):
+            _QUERY_TOOL = item  # 找到了，存起来
+            app_logger.info(f"🚄 train_multi_segment 复用 12306 工具：{item.name}")  # 记一条
+            return _QUERY_TOOL  # 交回工具
+    # 没找到
+    app_logger.warning("⚠️ train_multi_segment 未找到 12306 车票查询工具（date/fromStation/toStation）")
+    return None  # 返回 None
+
+
+def _pick_seat(seats: dict, prefer: str) -> Optional[tuple[str, tuple[str, float]]]:  # 按偏好挑座位
+    """挑席别：先用用户想要的，没有就按 _SEAT_PRIORITY 的顺序找，再没有就用返回的第一个"""
+    if prefer and prefer in seats:  # 偏好的座位有
+        return prefer, seats[prefer]  # 就用它
+    for name in _SEAT_PRIORITY:  # 否则按优先顺序看
+        if name in seats:  # 有这种座位
+            return name, seats[name]  # 用它
+    if seats:  # 都没有但有别的
+        name = next(iter(seats))  # 取第一个
+        return name, seats[name]  # 用它
+    return None  # 没有座位信息
+
+
+def _ticket_status(raw_status: str) -> str:  # 把各种票况说法统一一下
+    """统一余票状态的写法：有 → 有票，无 → 无票，候补照旧，纯数字 → N张（前端原样显示）"""
+    text = (raw_status or "").strip()  # 去掉首尾空白
+    if text in ("有", "有票"):  # 有票的说法
+        return "有票"  # 统一成有票
+    if text in ("无", "无票", "--", "*", ""):  # 没票的说法
+        return "无票" if text else "未知"  # 空的算未知，其余算无票
+    if "候补" in text:  # 候补
+        return "候补"  # 统一成候补
+    # 判断"整串都是数字"用 str.isdecimal() 就够了
+    if text.isdecimal():
+        return f"{text}张"  # 纯数字就是几张
+    return text  # 其余原样
+
+
+def ticket_available(raw_status: str) -> bool:  # 判断买不买得到
+    """这个余票状态能不能买：有票、候补、N张、剩余N张算能买；无票、空的（不知道）和其他看不懂的都不算
+
+    状态机自动代选和快速通道都用这一个判断。以前两边各写一套：快速通道不认纯数字的余票，
+    状态机又把"不知道"和没见过的状态当成能买，同一份数据两边会挑出不同的车
+    """
+    s = _ticket_status(raw_status)  # 先统一说法
+    return s in ("有票", "候补") or s.endswith("张") or s.startswith("剩余")  # 有票、候补、有具体张数都算
+
+def option_id_of(row: dict) -> str:  # 生成候选的编号，提交时靠它核对
+    """一段里每一趟车的唯一标识：车次-发车时刻-到达站
+
+    12306 的真实数据里车次号不唯一：同一段可能有同一个车次、到不同站的两趟
+    （比如 G1308 08:36，一趟到"石家庄"、一趟到"正定机场"）。要是拿车次号当标识，
+    前端会把两趟一起勾上，后端记的时候也只会取到第一趟（到达站、票价全错）。
+    所以凡是要分清"哪一趟"的地方（选中、核对、记录）都用这个标识
+    """
+    return f"{row.get('code')}-{row.get('dep')}-{row.get('to')}"  # 车次、发车时间、到达站拼起来，同一天唯一
+
+
+def train_option_score(o: "TrainOption") -> float:  # 给卡片候选打分
+    """卡片上排候选用的分：历时 + 票价/10，买不到票的往后排"""
+    from app.capabilities.base import duration_to_minutes  # 放函数里 import
+    # 买得到的加 0 分，买不到的排后面
+    return train_score(duration_to_minutes(o.duration), float(o.price)) + (0 if ticket_available(o.ticketStatus) else 500)
+
+
+def _rows_to_options(rows: list[dict], prefer_seat: str, limit: int) -> list[TrainOption]:  # 把解析出来的车次转成卡片候选
+    """12306 原始数据 → TrainOption，取 limit 趟给卡片
+
+    以前按发车时间取最前面 limit 趟，卡片上全是凌晨和早上的车。现在合理时间（06:00~22:00）、
+    综合分低的优先，挑好再按发车时间排（见 capabilities/base/selection.py）
+    """
+    from app.capabilities.base.selection import shortlist  # 放函数里 import
+    options: list[TrainOption] = []  # 结果放这
+    for row in rows:  # 每趟车
+        picked = _pick_seat(row.get("seats") or {}, prefer_seat)  # 挑座位
+        if not picked:                       # 没有任何席别的数据（多半是卖完了或者没返回票价），这趟跳过
+            continue  # 没座位信息就跳过
+        seat_name, (status, price) = picked  # 拆出座位名、票况、票价
+        options.append(TrainOption(  # 建一个候选
+            trainNo=row["code"], startTime=row["dep"], endTime=row["arr"],  # 车次和时间
+            startStation=row["from"], endStation=row["to"], duration=row["dur"],  # 起止站和历时
+            price=float(price), seatType=seat_name, ticketStatus=_ticket_status(status),  # 票价、座位、票况
+            option_id=option_id_of(row),  # 提交核对用的编号
+        ))  # 候选写完了
+    return shortlist(options, lambda o: o.startTime, train_option_score, limit)  # 挑出要显示的几趟
+
+
+async def _query_one_leg(  # 查一段，失败只影响这一段
+    query_tool: BaseTool, segment_id: str, leg: TrainLeg, prefer_seat: str, limit: int  # 查询工具、段号、这段的参数、座位偏好、数量上限
+) -> TrainSegment:  # 返回这一段的卡片数据
+    """查一段的车次（由 asyncio.gather 几段一起调）；出任何错都返回空的 train_list，不抛"""
+    travel_date = (leg.travel_date or "").strip()  # 这段的日期
+    try:  # 可能失败
+        raw = await query_tool.ainvoke({  # 调 12306
+            "date": travel_date, "fromStation": leg.from_, "toStation": leg.to,  # 日期和起止站
+        })  # 调用写完了
+    except Exception as exc:                 # 一段失败不影响其他段，前端把空的那段显示成灰色
+        # 记一条
+        app_logger.warning(f"⚠️ train_multi_segment {segment_id}（{leg.from_}→{leg.to}）查询异常：{exc}")
+        return TrainSegment(  # 返回空段，别的段不受影响
+            segment_id=segment_id, from_=leg.from_, to=leg.to,  # 段号和起止站
+            date=travel_date, train_list=[],  # 日期，候选是空的
+        )  # 返回写完了
+    rows = parse_ticket_rows(raw)  # 解析文本
+    options = _rows_to_options(rows, prefer_seat, limit)  # 转成候选
+    app_logger.info(  # 记一条
+        f"🚄 train_multi_segment {segment_id} {leg.from_}→{leg.to} {travel_date} "  # 查了多少趟
+        f"解析 {len(rows)} 趟 → 取 {len(options)} 趟"  # 日志接上一行
+    )  # 日志写完了
+    return TrainSegment(  # 返回这一段的数据
+        segment_id=segment_id, from_=leg.from_, to=leg.to,  # 段号和起止站
+        date=travel_date, train_list=options,  # 日期和候选
+    )  # 返回写完了
+
+
+async def build_train_multi_segment_payload(  # 查全部交通段，拼成一张卡片
+    legs: list[Any],  # 各段的参数
+    seat_type: str = "二等座",  # 默认看二等座
+    max_options_per_leg: int = 10,  # 每段最多几趟
+    cache_key: Optional[str] = None,  # 缓存键，用会话 id
+) -> TrainMultiSegmentPayload:  # 返回卡片数据
+    """同时查全部段，拼成卡片要的数据，并存一份给提交时核对（不是工具，代码直接调）
+
+    legs 有几段就查几段；日期是空的就原样空着让前端显示，不推算、不检查先后。
+    cache_key 一般传会话 id，保证提交时核对的是这个会话自己的候选
+    """
+    try:  # 入参可能不合法
+        # 统一成 TrainLeg
+        parsed = [leg if isinstance(leg, TrainLeg) else TrainLeg.model_validate(leg) for leg in legs]
+    except Exception as exc:  # 不合法
+        app_logger.warning(f"⚠️ train_multi_segment 入参不合法，已降级为空 payload：{exc}")  # 记一条
+        return TrainMultiSegmentPayload(segments=[])  # 返回空卡片，不抛异常
+    if not parsed:  # 没有交通段
+        return TrainMultiSegmentPayload(segments=[])  # 返回空卡片
+    query_tool = await _resolve_query_tool()  # 找查票工具
+    if query_tool is None:                   # 数据源用不了：返回空的段，不抛错打断对话
+        empty = TrainMultiSegmentPayload(segments=[  # 工具没有：每段都给空的
+            TrainSegment(segment_id=f"s{i}", from_=leg.from_, to=leg.to,  # 段号和起止站
+                         date=(leg.travel_date or "").strip(), train_list=[])  # 日期，候选是空的
+            for i, leg in enumerate(parsed, 1)  # 每一段
+        ])  # 卡片写完了
+        _PAYLOAD_CACHE.store(empty, cache_key)  # 提交核对也要这份
+        return empty  # 返回空卡片
+    # 全部段同时查：总共只等最慢的那一段
+    segments = await asyncio.gather(*[
+        _query_one_leg(query_tool, f"s{index}", leg, seat_type, max_options_per_leg)  # 每段建一个查询
+        for index, leg in enumerate(parsed, 1)  # 段号从 s1 开始
+    ])  # 等全部查完
+    payload = TrainMultiSegmentPayload(segments=list(segments))  # 拼成整张卡片
+    _PAYLOAD_CACHE.store(payload, cache_key)  # 存一份，提交时核对"选的这趟存不存在"
+    return payload  # 交回卡片
+
+
+# ==================== 提交：只检查选的是不是候选里的（不检查时间） ====================
+
+def validate_train_submission(  # 提交时核对：只认 option_id
+    payload: TrainSubmitPayload, cache_key: Optional[str] = None  # 用户提交的内容和缓存键
+) -> TrainSubmitResult:  # 返回核对结果
+    """核对提交的 segment_id 在不在、option_id 是不是这一段的候选；不比较任何时间"""
+    cached = get_cached_payload(cache_key)  # 取当时推给用户的卡片
+    if cached is None:                        # 还没查过就来提交：拦下，免得记下一趟不存在的车
+        return TrainSubmitResult(  # 卡片不在了
+            ok=False, code="NO_PAYLOAD",  # 结果码
+            msg="尚无候选班次记录，请先获取班次卡片后再提交",  # 提示语
+        )  # 返回写完了
+    items = payload.segments  # 用户选的内容
+    if not items:  # 什么都没选
+        return TrainSubmitResult(  # 返回错误
+            ok=False, code="EMPTY_SELECTION", msg="提交内容为空，至少要选择一段车次",  # 结果码和提示语
+        )  # 返回写完了
+    # 核对用 option_id（同一段里车次号可能重复，不能当标识）：没有 option_id 一律拦下让用户重选，
+    # 不拿车次号去凑，免得悄悄记错车
+    no_id = [f"{item.segment_id}·{item.trainNo or '未填写车次号'}"
+             for item in items if not (item.option_id or "").strip()]  # 找缺 option_id 的选择
+    if no_id:  # 有缺的
+        return TrainSubmitResult(  # 返回错误
+            ok=False, code="MISSING_OPTION_ID",  # 结果码
+            msg=f"以下选择缺少车次标识（option_id）：{'、'.join(no_id)}；"  # 提示语
+                f"请在卡片中重新选择后提交",  # 提示语接上一行
+        )  # 返回写完了
+    by_id = {seg.segment_id: seg for seg in cached.segments}  # 按段号建索引
+    unknown = [item.segment_id for item in items if item.segment_id not in by_id]  # 找不存在的段号
+    if unknown:  # 有不存在的
+        return TrainSubmitResult(  # 返回错误
+            ok=False, code="SEGMENT_NOT_FOUND",  # 结果码
+            msg=f"不存在的行程段：{'、'.join(unknown)}；合法段为 {'、'.join(by_id)}",  # 提示语
+        )  # 返回写完了
+    bad_train = [  # 找不在候选列表里的车次，防止前端乱传
+        f"{item.segment_id}·{item.option_id}" for item in items  # 段号加车次，方便提示
+        if item.option_id not in {t.option_id for t in by_id[item.segment_id].train_list}  # 选的编号不在这段的候选里
+    ]  # 筛选写完了
+    if bad_train:  # 有不合法的
+        return TrainSubmitResult(  # 返回错误
+            ok=False, code="TRAIN_NOT_FOUND",  # 结果码
+            msg=f"以下车次不在该段候选列表中：{'、'.join(bad_train)}",  # 提示语
+        )  # 返回写完了
+    chosen = {item.segment_id for item in items}  # 用户选了哪些段
+    # 这一段查不到车（卡片上是灰的）不算漏选，不然这一段根本没得选，
+    #   用户永远选不全，就卡在交通步了。只有"有车却没选"才算没选全
+    missing = [seg.segment_id for seg in cached.segments
+               if seg.segment_id not in chosen and seg.train_list]  # 没选，而且这段本来有候选，才算漏选
+    if missing:  # 有漏选
+        return TrainSubmitResult(  # 返回错误
+            ok=False, code="INCOMPLETE",  # 结果码
+            msg=f"以下行程段尚未选择车次：{'、'.join(missing)}",  # 提示语
+        )  # 返回写完了
+    return TrainSubmitResult(  # 全部通过
+        ok=True, code="OK",  # 结果码
+        msg=f"已收到 {len(items)} 段选中车次，基础合法性校验通过（未做任何时间校验）",  # 提示语
+        accepted=items,  # 确认下来的内容
+    )  # 返回写完了
+
+
+__all__ = [  # 对外公开的名字
+    "TRAIN_MULTI_SEGMENT_SKILL",  # 卡片名字
+    "build_train_multi_segment_payload",  # 查全部交通段
+    "get_cached_payload",  # 取缓存的卡片
+    "train_score",  # 打分
+    "validate_train_submission",  # 提交时核对
+]  # 列表写完了

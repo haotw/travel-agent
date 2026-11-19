@@ -1,0 +1,3 @@
+{"logTime": "1117/122550", "correlationVector":"1nk6ijCiTUvOEGoEg0m3EJ.1","action":"SyncServerConnectionManagerRequest", "result":"SYNC_SERVER_OK", "context":{"environment":"Prod_japaneast_prod-s01-061-apac-japaneast", "migrationStage":"NotStarted", "server":"akswtt117000017"}}
+{"logTime": "1117/122550", "correlationVector":"1nk6ijCiTUvOEGoEg0m3EJ.2","action":"ProcessGetUpdates", "result":"Done", "context":{"dataType":"Encryption Keys", "deleted":"0", "process_failed_to_decrypt":"0", "process_pending_decryption":"0", "process_success":"1", "total":"1"}}
+{"logTime": "1117/122552", "correlationVector":"","action":"SyncServerConnectionManagerRequest", "result":"CONNECTION_UNAVAILABLE", "context":{"error_type":"net_error_code", "error_value":"-3"}}

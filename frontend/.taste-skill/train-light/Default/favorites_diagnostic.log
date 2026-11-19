@@ -1,0 +1,19 @@
+2026-11-17 12:25:38.408: [INFO] CurrentProfilePath: E:\workplace\py-houduan\knowgo_travel_agent_web\.taste-skill\train-light\Default
+2026-11-17 12:25:38.408: [INFO] Profiles total count: 1
+2026-11-17 12:25:38.408: [INFO] Profile: name=用户配置 1 path=E:\workplace\py-houduan\knowgo_travel_agent_web\.taste-skill\train-light\Default lastActive=null
+2026-11-17 12:25:38.408: [INFO] LastUsedProfileDir: E:\workplace\py-houduan\knowgo_travel_agent_web\.taste-skill\train-light\Default
+2026-11-17 12:25:38.408: [INFO] VisibilityChanged: 0
+2026-11-17 12:25:38.453: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:25:38.453: [INFO] BookmarkNodeAdded, ABU: 0
+2026-11-17 12:25:38.453: [INFO] OnDoneLoading sync enabled: 0
+2026-11-17 12:25:38.453: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-11-17 12:25:38.453: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-11-17 12:25:38.453: [INFO] BookmarksSnapshot Startup total=2 bar=2 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-11-17 12:25:38.457: [INFO] RecordSyncInitDuration has_sync_been_enabled: 0 state: 0
+2026-11-17 12:25:45.225: [INFO] RecordSyncInitDuration has_sync_been_enabled: 0 state: 0
+2026-11-17 12:25:45.228: [INFO] RecordSyncInitDuration has_sync_been_enabled: 0 state: 3
+2026-11-17 12:25:45.231: [INFO] Primary account changed.
+2026-11-17 12:25:45.231: [INFO] OnPrimaryAccountChanged PrimaryAccountChangeEvent::Type::kSet
+2026-11-17 12:25:45.239: [INFO] RecordSyncInitDuration has_sync_been_enabled: 0 state: 3
+2026-11-17 12:25:45.252: [INFO] RecordSyncInitDuration has_sync_been_enabled: 0 state: 3
+2026-11-17 12:25:52.623: [INFO] BookmarksSnapshot Shutdown total=2 bar=2 other=0 mobile=0 showBar=0 showBarNTP=1

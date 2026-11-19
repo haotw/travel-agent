@@ -1,0 +1,56 @@
+{
+  "train_normal": {
+    "expect_data": true,
+    "parsed": [
+      10,
+      10
+    ]
+  },
+  "train_beyond_presale": {
+    "expect_data": false,
+    "parsed": [
+      0
+    ]
+  },
+  "flight_normal": {
+    "expect_data": true,
+    "parsed": [
+      10,
+      10
+    ]
+  },
+  "driving_normal": {
+    "expect_data": true,
+    "parsed": [
+      true
+    ]
+  },
+  "hotel_economy": {
+    "expect_data": true,
+    "parsed": [
+      [
+        "hotel",
+        8,
+        0
+      ]
+    ]
+  },
+  "hotel_star": {
+    "expect_data": true,
+    "parsed": [
+      [
+        "hotel",
+        10,
+        0
+      ]
+    ]
+  },
+  "weather_normal": {
+    "expect_data": true,
+    "parsed": 4
+  },
+  "weather_unknown_city": {
+    "expect_data": false,
+    "parsed": null
+  }
+}

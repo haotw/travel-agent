@@ -1,0 +1,11 @@
+{
+  "scenario": "train_beyond_presale",
+  "expect_data": false,
+  "tool": "get-tickets",
+  "args": {
+    "date": "2026-12-15",
+    "fromStation": "北京",
+    "toStation": "上海"
+  },
+  "content": "【外部服务暂时不可用】get-tickets 本次调用失败（ToolException）。请向用户说明该信息暂无搜索到，建议稍后重试，或引导用户跳过此步骤继续行程规划；禁止向用户暴露技术报错细节。"
+}
