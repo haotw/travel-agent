@@ -13,10 +13,10 @@ import asyncio  # asyncio：丢后台任务
 
 from deepeval.metrics import GEval  # GEval：模型按判据打分
 from deepeval.test_case import LLMTestCase, LLMTestCaseParams  # 评测用例和裁判要看的字段
-from langchain_community.chat_models.tongyi import ChatTongyi  # 千问客户端，当裁判用
 from langchain_core.messages import BaseMessage  # 消息基类，给类型提示用
 
 from app.config import settings  # 模型名和 key 从配置里拿
+from app.utils.llm_factory import get_qwen_llm  # 裁判也必须走学校的 OpenAI 兼容地址
 from app.utils.logger import app_logger  # 全项目共用的日志对象
 from deepeval.models import DeepEvalBaseLLM  # 自定义裁判要继承它
 
@@ -29,14 +29,14 @@ class QwenJudge(DeepEvalBaseLLM):  # 把千问包成 DeepEval 能用的裁判
         self._model_name = model_name or settings.qwen_model_name  # 没传就用配置里的模型
         super().__init__()  # 基类初始化时会自己调 self.model = self.load_model()
 
-    def load_model(self) -> ChatTongyi:  # DeepEval 要用时调这里取模型
+    def load_model(self):  # DeepEval 要用时调这里取模型
         """建裁判用的模型（基类初始化时会调它）"""
         # 裁判温度设成 0：同一份行程每次打分一样
-        return ChatTongyi(
-            model=self._model_name,  # 模型名
-            temperature=0,  # 温度 0，裁判要稳
-            dashscope_api_key=settings.dashscope_api_key,  # key
-        )  # 客户端参数配完了
+        return get_qwen_llm(
+            streaming=False,
+            temperature=0,
+            model_name=self._model_name,
+        )
 
     def generate(self, prompt: str) -> str:  # 同步打分时调
         """同步打分时 DeepEval 调这个"""

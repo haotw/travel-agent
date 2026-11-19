@@ -133,10 +133,13 @@ class MCPClientManager:  # MCP 客户端管理器：全进程一份
             "url": "https://dashscope.aliyuncs.com/api/v1/mcps/WebSearch/mcp",  # 阿里云百炼的联网搜索
             "transport": "streamable_http",  # 走 streamable HTTP
             "headers": {  # key 放在请求头里
-                "Authorization": f"Bearer {os.getenv('DASHSCOPE_API_KEY', '')}",  # 和千问共用同一个 key
+                "Authorization": f"Bearer {os.getenv('BAILIAN_API_KEY', '')}",  # 阿里云搜索使用独立 key
             },  # 请求头写完了
         }  # 联网搜索配完了
-    }  # 七个服务配完了
+        }  # 七个服务配完了
+    # 没有阿里云百炼 key 就不加载该搜索通道；Tavily 等其他搜索能力不受影响。
+    if not os.getenv("BAILIAN_API_KEY", "").strip():
+        SERVER_CONFIGS.pop("bailian-websearch", None)
 
     @classmethod  # 类方法：不用先建对象就能调
     async def get_instance(cls, servers: List[str] = None) -> 'MCPClientManager':  # 取单例，第一次调用时才初始化

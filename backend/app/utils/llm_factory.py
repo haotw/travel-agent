@@ -6,7 +6,12 @@ from langchain_openai import ChatOpenAI  # 走 OpenAI 兼容协议的客户端�
 from app.config import settings  # 模型名、地址、key 都从配置里拿，这里不写死
 
 
-def get_qwen_llm(streaming: bool = True) -> ChatOpenAI:  # 千问客户端：主对话和行程都用它，默认流式
+def get_qwen_llm(
+    streaming: bool = True,
+    *,
+    temperature: float | None = None,
+    model_name: str | None = None,
+) -> ChatOpenAI:  # 千问客户端：统一走配置中的 OpenAI 兼容地址
     """
     获取千问模型（兼容 OpenAI 接口协议）
 
@@ -17,10 +22,10 @@ def get_qwen_llm(streaming: bool = True) -> ChatOpenAI:  # 千问客户端：主
     - 已配置好 base_url / api_key / temperature 的 ChatOpenAI 实例
     """
     return ChatOpenAI(  # 同样走 OpenAI 兼容协议，换地址和 key 就行
-        model=settings.qwen_model_name,           # qwen-max
-        base_url=settings.qwen_base_url,          # dashscope 兼容端点
-        api_key=settings.dashscope_api_key,       # DASHSCOPE_API_KEY
-        temperature=settings.qwen_temperature,    # 0.7
+        model=model_name or settings.qwen_model_name,
+        base_url=settings.qwen_base_url,
+        api_key=settings.qwen_api_key,
+        temperature=settings.qwen_temperature if temperature is None else temperature,
         max_tokens=settings.qwen_max_tokens,      # 8000
         streaming=streaming,  # 要不要边生成边返回；调用方可以按需关掉
     )  # 千问的参数配完了

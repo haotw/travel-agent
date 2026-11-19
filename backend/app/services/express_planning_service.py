@@ -14,8 +14,6 @@ import json
 import time
 
 from pydantic import BaseModel, Field
-from langchain_community.chat_models import ChatTongyi
-
 from app.core.events import ROLE_ASSISTANT, make_event
 from app.core.intent import detect_intent
 from app.config import settings
@@ -79,12 +77,8 @@ _EXTRACT_PROMPT = (
 
 async def extract_requirement(content: str) -> ExpressRequirement:
     """调一次模型，把表单文字提取成结构化的需求（3 秒左右，用它来判断走不走快速通道）"""
-    llm = ChatTongyi(
-        model=settings.qwen_model_name,
-        api_key=settings.dashscope_api_key,
-        temperature=0,
-    )
-    structured = llm.with_structured_output(ExpressRequirement)
+    llm = get_qwen_llm(streaming=False, temperature=0)
+    structured = llm.with_structured_output(ExpressRequirement, method="function_calling")
     result: ExpressRequirement = await structured.ainvoke(
         _EXTRACT_PROMPT.format(
             content=content,
@@ -198,11 +192,7 @@ async def _pick_destination(req: ExpressRequirement) -> DestinationPick | None:
     season = {"3": "春季", "4": "春季", "5": "春季", "6": "夏季", "7": "夏季", "8": "夏季",
               "9": "秋季", "10": "秋季", "11": "秋季", "12": "冬季", "1": "冬季", "2": "冬季"}.get(
         req.departure_date[5:7], "")
-    llm = ChatTongyi(
-        model=settings.qwen_model_name,
-        api_key=settings.dashscope_api_key,
-        temperature=0.3,
-    )
+    llm = get_qwen_llm(streaming=False, temperature=0.3)
     prompt = _PICK_DEST_PROMPT.format(
         departure_city=req.departure_city, departure_date=req.departure_date,
         travel_days=req.travel_days,
@@ -211,7 +201,7 @@ async def _pick_destination(req: ExpressRequirement) -> DestinationPick | None:
         styles="、".join(req.travel_styles) or "不限", season=season,
     )
     # 和 extract_requirement 一样，用 with_structured_output 让模型按字段填
-    structured = llm.with_structured_output(DestinationPick)
+    structured = llm.with_structured_output(DestinationPick, method="function_calling")
     try:
         picked: DestinationPick = await structured.ainvoke(prompt)
     except Exception:

@@ -1,12 +1,10 @@
 """判断用户这句话要干什么：要不要走规划，前端要显示哪几个技能
 
-用 ChatTongyi.with_structured_output 直接拿到结构化结果，不用自己从文字里抠 JSON。
+用 OpenAI 兼容客户端的 with_structured_output 直接拿到结构化结果，不用自己从文字里抠 JSON。
 结果只用在两个地方：1. 发给前端的 skills 状态帧  2. 决定走不走规划 Agent
 """
 from pydantic import BaseModel, Field  # BaseModel 定义模型要返回的结构；Field 的说明模型也看得到
-from langchain_community.chat_models import ChatTongyi  # 千问客户端，结构化输出用它
-
-from app.config import settings  # 模型名和 key 从配置里拿
+from app.utils.llm_factory import get_qwen_llm  # 统一读取学校接口地址、模型名和 key
 from app.utils.logger import app_logger  # 全项目共用的日志对象
 
 # 技能列表（就是前端 skills 帧能显示的那几种，和规划 Agent 能做的事对应）
@@ -55,13 +53,9 @@ async def chat_route(content: str, history: list[str] | None = None) -> dict | B
         prompt += "\n\n最近对话记录（供上下文参考）：\n" + "\n".join(history)
     prompt += f"\n\n用户消息：{content}"  # 最后放用户这句话，模型判断的就是它
 
-    llm = ChatTongyi(  # 建千问客户端
-        model=settings.qwen_model_name,  # 用配置里的模型
-        api_key=settings.dashscope_api_key,  # 用配置里的 key
-        temperature=0,  # 温度 0：分类要稳，同一句话别一会儿一个结果
-    )  # 客户端参数配完了
+    llm = get_qwen_llm(streaming=False, temperature=0)  # 分类要稳；必须读取学校的 base_url
     # 这一行做了四件事：把 schema 放进提示词 → 让模型按函数调用的格式返回 → 自动检查 → 变成 RouterResult
-    structured = llm.with_structured_output(RouterResult)
+    structured = llm.with_structured_output(RouterResult, method="function_calling")
     result = await structured.ainvoke(prompt)  # 调模型，等结构化结果回来
     # 记下判断结果，排查走错路时看这条
     app_logger.info(f"路由结果: planning={result.is_itinerary_planning}, skills={[s.skill_name for s in result.skills]}")

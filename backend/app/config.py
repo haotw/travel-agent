@@ -4,7 +4,7 @@
 """
 import os  # os：拼路径、读环境变量都靠它
 from functools import lru_cache  # lru_cache 缓存函数结果，同样的调用只算一次
-from pydantic import Field  # Field 给字段配默认值、别名和校验规则
+from pydantic import AliasChoices, Field  # Field 给字段配默认值；AliasChoices 兼容旧环境变量名
 from pydantic_settings import BaseSettings, SettingsConfigDict  # BaseSettings 自动读 .env 的配置基类
 
 # 项目根目录（这个文件所在的 app/ 的上一级）
@@ -26,11 +26,15 @@ class Settings(BaseSettings):  # 定义配置类 Settings，字段从 .env 自�
         alias="JWT_SECRET_KEY"  # 对应外部的名字：「JWT_SECRET_KEY」
     )  # Field 的参数写完了
 
-    # ============== LLM ==============
-    dashscope_api_key: str = Field(alias="DASHSCOPE_API_KEY")  # 对应 .env 的 DASHSCOPE_API_KEY，必填，没有默认值
-    qwen_model_name: str = Field(default="qwen-max", alias="QWEN_MODEL_NAME")  # 对应 .env 的 QWEN_MODEL_NAME，没配就用 「qwen-max」
+    # ============== 主对话 LLM（OpenAI 兼容接口） ==============
+    # 学校模型使用 QWEN_API_KEY；暂时兼容旧的 DASHSCOPE_API_KEY，方便旧 .env 平滑迁移。
+    # 阿里云百炼联网搜索改用独立的 BAILIAN_API_KEY，二者不再混用。
+    qwen_api_key: str = Field(
+        validation_alias=AliasChoices("QWEN_API_KEY", "DASHSCOPE_API_KEY")
+    )
+    qwen_model_name: str = Field(default="qwen3.8-chat", alias="QWEN_MODEL_NAME")  # 学校接口当前开放的通用千问模型
     qwen_base_url: str = Field(  # 对应 .env 的 QWEN_BASE_URL
-        default="https://dashscope.aliyuncs.com/compatible-mode/v1",  # 默认值：「https://dashsc…」
+        default="https://api.llm.ustc.edu.cn/v1",  # 学校 OpenAI 兼容接口
         alias="QWEN_BASE_URL"  # 对应外部的名字：「QWEN_BASE_URL」
     )  # Field 的参数写完了
     qwen_temperature: float = 0.7  # 字段 qwen_temperature：默认 0.7
