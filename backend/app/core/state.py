@@ -39,7 +39,9 @@ TransportType = Literal[  # 交通方式的取值
 ]  # 交通方式写完了
 
 AccommodationType = Literal[  # 住宿类型的取值
-    "star_hotel",  # 星级酒店
+    "any_hotel",  # 不限档位（表单传空数组，确认后用这个内部值）
+    "star_hotel",  # 高端豪华酒店
+    "comfort_hotel",  # 舒适型酒店
     "economy_hotel",  # 经济酒店
     "hostel",  # 民宿
     "youth_hostel"  # 青年旅社
@@ -76,7 +78,7 @@ class UserRequirement(TypedDict):  # 用户需求：需求收集步填好，后�
     # 表单上已经勾好的选项，跟需求一起存下来，后面的步骤就不用再问一遍
     transport_types: NotRequired[list[str]]  # 想坐什么 flight/train/driving
     food_preferences: NotRequired[list[str]]  # 想吃什么 specialty/chain/local
-    accommodation_types: NotRequired[list[str]]  # 想住什么 star_hotel/economy_hotel/hostel/youth_hostel
+    accommodation_types: NotRequired[list[str]]  # 想住什么；空列表表示不限，另有 comfort/star/economy/hostel/youth
     city_stays: NotRequired[list[CityStay]]  # 用户指定的每站天数；空或缺省时按现有规则平均分配
 
 

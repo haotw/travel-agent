@@ -111,6 +111,12 @@ def test_contextual_short_reply_and_supported_tags_are_parsed():
     assert intent.unsupported_filters == ("位置/距离",)
 
 
+def test_comfort_and_luxury_are_distinct_replan_types():
+    state = base_state("accommodation_planning")
+    assert parse_accommodation_intent(state, "换成舒适型酒店").accommodation_type == "comfort_hotel"
+    assert parse_accommodation_intent(state, "换成高端豪华酒店").accommodation_type == "star_hotel"
+
+
 @pytest.mark.asyncio
 async def test_restore_recovers_exact_backup_in_one_update():
     state = base_state("accommodation_planning")

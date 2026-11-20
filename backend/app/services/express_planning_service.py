@@ -53,7 +53,7 @@ class ExpressRequirement(BaseModel):
         description="餐饮偏好列表，取值 specialty(特色美食)/chain(连锁快餐)/local(本地小吃)")
     accommodation_types: list[str] = Field(
         default_factory=list,
-        description="酒店偏好列表，取值 star_hotel(舒适/高端)/economy_hotel(经济型)/hostel(民宿特色)/youth_hostel(青年旅社)")
+        description="酒店偏好列表，取值 comfort_hotel(舒适型)/star_hotel(高端豪华)/economy_hotel(经济型)/hostel(民宿特色)/youth_hostel(青年旅社)，空列表表示不限")
     travel_styles: list[str] = Field(
         default_factory=list,
         description="旅行风格列表，取值 relaxation/culture/adventure/food")
@@ -368,7 +368,7 @@ async def _collect_context(req: ExpressRequirement, stream) -> dict:
     from app.capabilities.hotel_multi_segment.hotel_parser import build_args
     hotel_tool = _first(hotel_tools, "searchhotels") or _first(hotel_tools, "find-hotels")
     guests = max(1, req.adult_count + req.children_count)
-    level = _LEVEL_LABELS.get((req.accommodation_types or [""])[0], "经济型")
+    level = _LEVEL_LABELS.get((req.accommodation_types or [""])[0], "不限")
     for i, city in enumerate(cities):
         night = nights_by_city[i] if i < len(nights_by_city) else 0
         cin, cout = offset, min(offset + night, last_out)
@@ -478,13 +478,16 @@ def _pick_weather(text: str, date: str) -> str:
         return ""
 
 # 住宿档位给人看的名字（摘要里用；hotel_flow._LEVEL_LABELS 那份是查酒店用的关键词，不是一回事）
-_ACCOMMODATION_LABELS = {"star_hotel": "星级酒店", "economy_hotel": "经济酒店", "hostel": "特色民宿", "youth_hostel": "青年旅社"}
+_ACCOMMODATION_LABELS = {
+    "any_hotel": "不限档位", "economy_hotel": "经济型", "comfort_hotel": "舒适型",
+    "star_hotel": "高端豪华", "hostel": "特色民宿", "youth_hostel": "青年旅社",
+}
 
 
 def _fallback_hotel_brands(hotel_preferences: list[str] | None) -> str:
     """酒店查不到报价时，按住宿档位列几个连锁品牌。品牌表在 hotel_parser._BRANDS"""
     from app.capabilities.hotel_multi_segment.hotel_parser import _BRANDS as _COMMON_HOTELS
-    types = [t for t in (hotel_preferences or []) if t in _COMMON_HOTELS] or ["economy_hotel"]
+    types = [t for t in (hotel_preferences or []) if t in _COMMON_HOTELS] or ["any_hotel"]
     return "、".join(_COMMON_HOTELS[types[0]][:3])
 
 
@@ -590,7 +593,7 @@ def _select_choices(req: ExpressRequirement, ctx: dict) -> dict:
         else:
             # 品牌是按用户选的住宿档位给的，前面的档位说明也要跟着写对。以前一律写"经济连锁"，
             # 选了星级酒店的用户会看到"经济连锁（希尔顿、万豪、洲际等）"
-            _lv = next((t for t in (req.accommodation_types or []) if t in _ACCOMMODATION_LABELS), "economy_hotel")
+            _lv = next((t for t in (req.accommodation_types or []) if t in _ACCOMMODATION_LABELS), "any_hotel")
             lines.append(f"🏨 {city}住宿：{_ACCOMMODATION_LABELS[_lv]}（{_fallback_hotel_brands(req.accommodation_types)}等，到店择优选同档位）")
 
     lines.append("🍽️ 餐饮偏好：" + "、".join({"specialty": "特色美食", "chain": "连锁快餐", "local": "本地小吃"}[f] for f in food))
@@ -1026,7 +1029,7 @@ async def sync_express_state(conversation_id: str, req: ExpressRequirement,
         "user_requirement": requirement,
         "selected_destination": req.destination,
         "selected_transport": transport,
-        "selected_accommodation_types": req.accommodation_types or ["economy_hotel"],
+        "selected_accommodation_types": req.accommodation_types or ["any_hotel"],
         "selected_food_types": req.food_preferences or ["local", "specialty"],
         "itinerary": itinerary_list,
         "current_step": "budget_summarization",

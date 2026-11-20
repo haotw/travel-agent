@@ -40,7 +40,8 @@ _TYPE_PATTERNS = (
     ("youth_hostel", re.compile(r"青年旅社|青年旅舍|青旅|YHA", re.I)),
     ("hostel", re.compile(r"民宿|客栈|公寓")),
     ("economy_hotel", re.compile(r"经济型|经济酒店|快捷酒店|快捷型")),
-    ("star_hotel", re.compile(r"星级酒店|五星|四星|高端酒店|豪华酒店|舒适型")),
+    ("comfort_hotel", re.compile(r"舒适型|舒适酒店|中档酒店")),
+    ("star_hotel", re.compile(r"星级酒店|五星|四星|高端酒店|豪华酒店|高端豪华")),
 )
 _NEG_TYPE_BEFORE = re.compile(r"(?:不要|不住|不选|取消|放弃|别住|别选)[^，,。；;]{0,3}$")
 
@@ -213,7 +214,7 @@ def _accommodation_update(state: dict, intent: AccommodationIntent) -> tuple[dic
     existing = copy.deepcopy((state or {}).get("accommodation_search_preferences") or {})
     default = dict(existing.get("default") or {})
     cities = {str(k): dict(v or {}) for k, v in (existing.get("cities") or {}).items()}
-    current_type = str((req.get("accommodation_types") or ["economy_hotel"])[0])
+    current_type = str((req.get("accommodation_types") or ["any_hotel"])[0])
 
     requested_type = intent.accommodation_type
     if not requested_type and intent.direction == "cheaper" and current_type == "star_hotel":
@@ -272,8 +273,8 @@ def _accommodation_update(state: dict, intent: AccommodationIntent) -> tuple[dic
         # 本轮只改这些城市；查询层可据此复用未修改城市的候选。空列表表示全局重查。
         "affected_cities": targets,
     }
-    label = {"economy_hotel": "经济型", "star_hotel": "星级酒店", "hostel": "民宿",
-             "youth_hostel": "青年旅社"}.get(requested_type or "", "")
+    label = {"any_hotel": "不限", "economy_hotel": "经济型", "comfort_hotel": "舒适型",
+             "star_hotel": "高端豪华", "hostel": "民宿", "youth_hostel": "青年旅社"}.get(requested_type or "", "")
     parts = [p for p in (
         "更便宜" if intent.direction == "cheaper" else "品质更高" if intent.direction == "better" else "",
         label,

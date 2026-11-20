@@ -84,7 +84,7 @@ _REQUIREMENT_PROMPT = """你是旅行规划顾问，当前步骤是【需求收�
 - auto_confirm：清单里出现"全程交给 AI 自动确认"或"无需逐步询问"才传 true，否则一律传 false。它决定后面是 AI 代选还是用户逐项确认。
 - transport_types：航班→flight，高铁/火车→train，自驾→driving
 - food_preferences：特色美食→specialty，连锁快餐→chain，本地小吃→local
-- accommodation_types：舒适/高端→star_hotel，经济型→economy_hotel，民宿→hostel，青年旅社→youth_hostel
+- accommodation_types：舒适型→comfort_hotel，高端/豪华→star_hotel，经济型→economy_hotel，民宿→hostel，青年旅社→youth_hostel，不限→空列表 []
 - destination：多个城市全部保留，按用户的顺序用顿号连接；出发地城市如果也写在目的地里，同样保留（表示要在出发地本地玩）
 - 清单没提到的多选项传空列表 []，不要替用户猜
 

@@ -35,7 +35,8 @@ _AFTER_STAY = {
 
 # 表单的住宿档位（英文） → 查酒店时用的中文档位（hotel_parser 按中文关键字认档位）
 _LEVEL_LABELS = {
-    "star_hotel": "星级酒店", "economy_hotel": "经济型",  # 表单值对应的中文档位
+    "any_hotel": "不限", "economy_hotel": "经济型",  # 空表单值在查询层解释为真正不限
+    "comfort_hotel": "舒适型", "star_hotel": "高端豪华",  # 舒适与高端分开查询
     "hostel": "民宿", "youth_hostel": "青年旅社",  # 民宿和青旅
 }  # 字典写完了
 
@@ -98,7 +99,7 @@ def _segments(state: dict) -> list[HotelSegmentInput]:  # 拼每站的查询参�
     """拼查酒店参数；城市覆盖条件 > 本轮全局覆盖 > 原表单。"""
     req = state.get("user_requirement") or {}  # 取需求
     guest = max(1, int(req.get("adult_count") or 1) + int(req.get("children_count") or 0))  # 总人数，至少 1 人
-    base_type = str((list(req.get("accommodation_types") or []) or ["economy_hotel"])[0])
+    base_type = str((list(req.get("accommodation_types") or []) or ["any_hotel"])[0])
     prefs = state.get("accommodation_search_preferences") or {}
     # 兼容修复前已经写进 checkpoint 的错误条件（例如车次 06:37-07:14 被解析成 7～37 元）。
     # 新版只有经过明确用户重选解析的覆盖条件才带 source；旧的无来源覆盖不再参与酒店查询。
@@ -110,7 +111,7 @@ def _segments(state: dict) -> list[HotelSegmentInput]:  # 拼每站的查询参�
     for city, check_in, check_out in _stay_windows(state):
         criteria = {**default, **dict(city_prefs.get(city) or {})}
         kind = str(criteria.get("type") or base_type)
-        level = _LEVEL_LABELS.get(kind, "经济型")
+        level = _LEVEL_LABELS.get(kind, "不限")
         direction = str(criteria.get("direction") or "default")
         if direction not in {"cheaper", "better"}:
             direction = "default"
@@ -144,7 +145,7 @@ def _segments(state: dict) -> list[HotelSegmentInput]:  # 拼每站的查询参�
 
 def _accom_types(state: dict) -> list[str]:  # 取表单勾的住宿类型
     """表单里勾的住宿档位（没勾就返回空列表）"""
-    valid = {"star_hotel", "economy_hotel", "hostel", "youth_hostel"}  # 只认这四种
+    valid = {"any_hotel", "star_hotel", "comfort_hotel", "economy_hotel", "hostel", "youth_hostel"}
     # 表单勾的
     values = [t for t in ((state.get("user_requirement") or {}).get("accommodation_types") or []) if t in valid]
     prefs = state.get("accommodation_search_preferences") or {}
@@ -152,7 +153,8 @@ def _accom_types(state: dict) -> list[str]:  # 取表单勾的住宿类型
         prefs = {}
     overrides = [str((prefs.get("default") or {}).get("type") or "")]
     overrides.extend(str((v or {}).get("type") or "") for v in (prefs.get("cities") or {}).values())
-    return list(dict.fromkeys([v for v in values + overrides if v in valid]))
+    selected = list(dict.fromkeys([v for v in values + overrides if v in valid]))
+    return selected or ["any_hotel"]  # 表单空数组表示不限，不再错误兜底成经济型
 
 
 def hotel_card_mode(state: dict) -> bool:  # 要不要发住宿卡片
@@ -369,8 +371,8 @@ async def auto_select_hotels(conversation_id: str, state: dict) -> list[str]:  #
     upd: dict = {  # 要写进状态的内容
         "selected_hotels": texts, "current_step": step,  # 选好的酒店和下一步
         "stay_prices": prices,      # 预算工具直接读这份数字，不用从展示文字里抠价格
-        # 档位一定要写（表单没勾就写经济型）：行程步要求这个字段有值，缺了直接报错
-        "selected_accommodation_types": _accom_types(state) or ["economy_hotel"],
+        # 档位一定要写：表单没勾表示不限，用内部值 any_hotel 满足后续步骤的必填检查
+        "selected_accommodation_types": _accom_types(state),
         **extra,  # 餐饮类型也一起写
     }  # 字典写完了
     await agent.aupdate_state(config, upd)  # 写进状态
@@ -406,8 +408,8 @@ async def apply_hotel_selection(  # 处理住宿卡片的提交
         "selected_hotels": result.texts,  # 选好的酒店
         "stay_prices": dict(result.prices),   # 检查提交时已经算好了，这里直接存
         "current_step": nxt,  # 下一步
-        # 档位一定要写（表单没勾就写经济型），不然行程步会报错
-        "selected_accommodation_types": _accom_types(state) or ["economy_hotel"],
+        # 档位一定要写；没勾是已确认“不限”，不是经济型
+        "selected_accommodation_types": _accom_types(state),
         **extra,  # 餐饮类型也一起写
     }  # 字典写完了
     await agent.aupdate_state(config, upd)  # 写进状态

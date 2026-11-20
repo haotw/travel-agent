@@ -54,7 +54,7 @@ const PREFERENCE_CODE: Record<string, Style> = {
 };
 const FOOD_CODE: Record<string, Food> = { 特色美食: 'specialty', 连锁快餐: 'chain', 本地小吃: 'local' };
 const HOTEL_CODE: Record<string, TripFormPayload['accommodation_types']> = {
-  不限: [], 经济型: ['economy_hotel'], 舒适型: ['star_hotel'], 高端豪华: ['star_hotel'], 民宿特色: ['hostel'],
+  不限: [], 经济型: ['economy_hotel'], 舒适型: ['comfort_hotel'], 高端豪华: ['star_hotel'], 民宿特色: ['hostel'],
 };
 // 每人预算档位 → [下限, 上限]；「15000 以上」没有上限，传 0
 const BUDGET_RANGE: Record<string, [number, number]> = {

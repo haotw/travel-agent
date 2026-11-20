@@ -22,22 +22,28 @@ from app.utils.logger import app_logger  # 全项目共用的日志对象
 # 每个档位几个常见的连锁品牌（大家都知道的，不写具体门店和实时价格，免得和真实报价搞混）。
 # 全项目只有这一份，快速通道给品牌时也从这里取
 _BRANDS: dict[str, list[str]] = {
+    "any_hotel": ["全季", "亚朵", "汉庭", "希尔顿", "万豪", "途家民宿"],  # 不限时只作跨档位品牌兜底
     "economy_hotel": ["如家", "汉庭", "7 天", "锦江之星", "格林豪泰", "莫泰"],  # 经济型的品牌候选
-    "star_hotel": ["希尔顿", "万豪", "洲际", "香格里拉", "凯悦", "雅高"],  # 星级的品牌候选
+    "comfort_hotel": ["全季", "亚朵", "桔子", "维也纳", "麗枫", "和颐"],  # 舒适型品牌候选
+    "star_hotel": ["希尔顿", "万豪", "洲际", "香格里拉", "凯悦", "雅高"],  # 高端豪华品牌候选
     "hostel": ["花间堂", "途家民宿", "小猪民宿", "美团民宿"],  # 民宿的品牌候选
     "youth_hostel": ["国际青年旅舍（YHA）", "万里路青年旅舍", "如家青旅"],  # 青旅的品牌候选
 }  # 表写完了
-# priceLevel 的文字 → 档位（认不出来一律按经济型）
+# priceLevel 的文字 → 档位（认不出来按不限，避免把“不限”偷偷缩成经济型）
 _LEVEL_HINTS = (
     ("youth_hostel", ("青年", "青旅", "YHA")),  # 这些词说明要青旅
     ("hostel", ("民宿", "客栈", "公寓")),  # 这些词说明要民宿
-    ("star_hotel", ("星级", "高端", "豪华", "五星", "四星", "舒适")),  # 这些词说明要星级
+    ("comfort_hotel", ("舒适", "中档", "三星")),  # 舒适型单独查询 3～4 星
+    ("star_hotel", ("星级", "高端", "豪华", "五星", "四星")),  # 这些词说明要高端豪华
     ("economy_hotel", ("经济", "快捷", "低", "预算")),  # 这些词说明要经济型
+    ("any_hotel", ("不限", "任意", "都可以")),  # 不限制酒店星级
 )  # 元组写完了
-# 档位 → 查酒店时 starRatings 传什么（高预算 [4.5,5.0]，低预算 [0.0,3.0]）
+# 档位 → 查酒店时 starRatings 传什么
 _STAR_RATINGS = {
+    "any_hotel": [0.0, 5.0],  # 不限就覆盖完整范围
     "economy_hotel": [0.0, 3.0],  # 经济型查 3 星以下
-    "star_hotel": [4.5, 5.0],  # 星级查 4.5 星以上
+    "comfort_hotel": [3.0, 4.0],  # 舒适型查 3～4 星
+    "star_hotel": [4.0, 5.0],  # 高端豪华查 4～5 星
     "hostel": [0.0, 5.0],  # 民宿不限星级
     "youth_hostel": [0.0, 5.0],  # 青旅不限星级
 }  # 表写完了
@@ -71,13 +77,13 @@ _QUERY_TOOL: Optional[BaseTool] = None
 
 # ==================== 档位 / 日期 / 数值小工具 ====================
 
-def _level_of(price_level: str) -> str:  # 把档位说法转成四种类型之一
-    """档位文字 → 档位（认不出来按经济型）"""
+def _level_of(price_level: str) -> str:  # 把档位说法转成内部类型
+    """档位文字 → 档位（认不出来按不限，不能擅自缩窄用户选择）"""
     text = price_level or ""  # 防止 None
     for level, hints in _LEVEL_HINTS:  # 每种类型的关键词
         if any(hint in text for hint in hints):  # 命中一个
             return level  # 就是这种类型
-    return "economy_hotel"  # 都没命中按经济型
+    return "any_hotel"  # 都没命中按不限
 
 
 def stay_nights(check_in: str, check_out: str) -> int:  # 算住几晚，算不出至少 1 晚

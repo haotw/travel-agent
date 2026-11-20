@@ -440,7 +440,7 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
         # 改天数的说明放在最前面（代码写的，不让模型自己说）。用户提过、但路线上没有的城市被拦下了，也要说一声
         from app.tools.itinerary_tools import off_route_note
         # 交了行程才查有没有路线外的城市
-        _route_note = off_route_note((snap.values or {}).get("messages")) if itinerary_ready else ""
+        _route_note = off_route_note((snap.values or {}).get("messages"), snap.values or {}) if itinerary_ready else ""
         # 交通重选说明已在交通分支加过；住宿重选或异常分支则在这里统一兜底，保证确定性条件对用户可见。
         for _note in (_route_note, _days_note, _dest.note, _replan_note):
             if _note and _note not in text:  # 有这句话，还没写进回复

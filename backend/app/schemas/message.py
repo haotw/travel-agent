@@ -18,7 +18,7 @@ class TripForm(BaseModel):  # 前端规划表单的结构，有了它就不用�
 
     带上它，后端直接用这里的值记需求（状态机）、组需求（快速通道），不再让模型从文字里读，也不用代码去解析文字。
     取值和 UserRequirement 一致：交通 train/flight/driving，餐饮 specialty/chain/local，
-    住宿 star_hotel/economy_hotel/hostel/youth_hostel，风格 relaxation/culture/adventure/food
+    住宿 comfort_hotel/star_hotel/economy_hotel/hostel/youth_hostel（空列表表示不限），风格 relaxation/culture/adventure/food
     """
     departure_city: str = Field(..., min_length=1)  # 出发地必填，至少 1 个字
     departure_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")  # 日期必填，正则卡死 YYYY-MM-DD 格式

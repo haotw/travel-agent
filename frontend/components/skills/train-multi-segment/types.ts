@@ -370,7 +370,7 @@ export interface HotelSegment {
   checkOutDate: string;
   /** 入住人数 */
   guestCount: number;
-  /** 房型档位，如 经济型 / 舒适型 / 星级酒店 / 民宿 */
+  /** 房型档位，如 不限 / 经济型 / 舒适型 / 高端豪华 / 民宿 */
   priceLevel: string;
   /** 本轮实际生效的筛选条件，如“经济型｜≤500 元/晚” */
   criteriaLabel?: string;
@@ -459,7 +459,7 @@ export const HOTEL_SKILL_INPUT_SCHEMA = {
           guestCount: { type: 'integer', minimum: 1, description: '入住人数，默认 1' },
           priceLevel: {
             type: 'string',
-            description: '房型档位（经济型 / 舒适型 / 星级酒店 / 民宿 / 青年旅社），默认经济型',
+            description: '房型档位（不限 / 经济型 / 舒适型 / 高端豪华 / 民宿 / 青年旅社），默认不限',
           },
           priceMin: { type: 'number', minimum: 0, description: '每晚最低价硬条件' },
           priceMax: { type: 'number', minimum: 0, description: '每晚最高价硬条件' },

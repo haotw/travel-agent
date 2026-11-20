@@ -21,9 +21,10 @@ def _apply_trip_form(form: dict | None, args: dict) -> tuple[dict, dict]:  # 需
     """
     if not form:  # 没有表单
         return args, {}  # 模型传什么就是什么，没有差异
-    # 表单里有值就用表单的，否则用模型传的。city_stays 的空列表有明确含义：使用平均分配，
-    # 不能让模型在表单没填写时自行编一份分配。
-    authoritative_empty = {"city_stays"}
+    # 表单里有值就用表单的，否则用模型传的。下面两个空列表有明确含义：
+    # city_stays=[] 是平均分配；accommodation_types=[] 是酒店不限档位。
+    # 不能让模型把它们改成自己猜的城市天数或经济/高端酒店。
+    authoritative_empty = {"city_stays", "accommodation_types"}
     merged = {
         k: (form[k] if k in form and (k in authoritative_empty or form.get(k) not in (None, "", [])) else v)
         for k, v in args.items()

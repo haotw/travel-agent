@@ -170,7 +170,7 @@ export interface TripFormPayload {
   transport_types: Array<'train' | 'flight' | 'driving'>;
   travel_styles: Array<'relaxation' | 'culture' | 'adventure' | 'food'>;
   food_preferences: Array<'specialty' | 'chain' | 'local'>;
-  accommodation_types: Array<'star_hotel' | 'economy_hotel' | 'hostel' | 'youth_hostel'>;
+  accommodation_types: Array<'star_hotel' | 'comfort_hotel' | 'economy_hotel' | 'hostel' | 'youth_hostel'>;
   special_needs: string;
   auto_confirm: boolean;
   /** 可选的每站行程天数；空数组表示由后端按现有规则平均分配 */

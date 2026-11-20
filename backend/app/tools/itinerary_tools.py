@@ -727,10 +727,11 @@ def _drop_off_route(days: list, off: list[dict], cities: list[str]) -> tuple[lis
     return out, fixes  # 交回修好的行程和改动记录
 
 
-def off_route_note(messages: list) -> str:  # 用户提到的城市被删了，要在回复里说一声
-    """这一轮代码拦下了路线外的城市、用户又确实提过它：写一句说明。用户没提过的是模型自己想的，不用说
+def off_route_note(messages: list, state: dict | None = None) -> str:  # 用户提到的城市被删了，要在回复里说一声
+    """这一轮代码删了错城活动时，区分“整条路线没有”与“路线内但日期写错”。
 
     回复的行程是代码拼的，用户说了"第 5 天去石家庄"，行程里没有，不说一声就是悄悄没办
+    但上海本来就在天津→上海路线中、只是模型提前一天写到上海时，不能再说“行程没有上海”。
     """
     names: list[str] = []  # 工具话里提到的路线外城市
     said, this_turn = "", True  # 用户说过的话；从后往前看，默认还在这一轮
@@ -744,9 +745,23 @@ def off_route_note(messages: list) -> str:  # 用户提到的城市被删了，�
             names += [c for part in re.findall(rf"{_OFF_ROUTE_MARK}([^。\n]+)", str(getattr(m, "content", "") or ""))
                       for c in part.split("、")]  # 按顿号切开
     asked = [c for c in dict.fromkeys(names) if c in said]  # 只留用户自己提过的城市
-    # 有就告诉用户为什么没安排
-    return (f"这次行程里没有安排{'、'.join(asked)}：还没有确认这里的车票和酒店。想去的话直接说「把{asked[0]}加进去」，"
-            f"我再按新路线重新查。") if asked else ""  # 并说明怎么加进来；没有就返回空串
+    if not asked:  # 没有用户主动提过的错城
+        return ""  # 不额外解释模型自己的错误
+    route = set(_day_city_map(state or {}))  # 已确认路线里每天所在的城市
+    in_route = [c for c in asked if c in route]  # 城市有确认，只是日期或时段写错
+    outside = [c for c in asked if c not in route]  # 城市根本没有车票和酒店
+    notes: list[str] = []
+    if in_route:
+        notes.append(
+            f"已删除安排在错误日期或时段的{'、'.join(in_route)}活动；"
+            f"{'、'.join(in_route)}仍保留在已确认路线中。"
+        )
+    if outside:
+        notes.append(
+            f"这次行程里没有安排{'、'.join(outside)}：还没有确认这里的车票和酒店。"
+            f"想去的话直接说「把{outside[0]}加进去」，我再按新路线重新查。"
+        )
+    return "\n".join(notes)
 
 
 _ITEM_PAD = "（建议停留 1~2 小时，按现场情况调整）"  # 条目太短时补在后面的话

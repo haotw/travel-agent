@@ -46,7 +46,7 @@ def test_flow_merges_global_and_city_specific_criteria():
     items = _segments(state)
     assert [item.city for item in items] == ["合肥", "上海"]
     assert items[0].priceLevel == "经济型" and items[0].priceMax == 300
-    assert items[1].priceLevel == "星级酒店" and items[1].starMin == 4.5
+    assert items[1].priceLevel == "高端豪华" and items[1].starMin == 4.5
     assert "≤300 元/晚" in items[0].criteriaLabel
 
 

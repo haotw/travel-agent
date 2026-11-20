@@ -64,9 +64,9 @@ class HotelSegmentInput(BaseModel):  # 定义数据模型 HotelSegmentInput，py
     checkInDate: str = Field(description="该段入住日期 YYYY-MM-DD")  # 该段入住日期 YYYY-MM-DD：必填，没有默认值
     checkOutDate: str = Field(description="该段离店日期 YYYY-MM-DD（住 N 晚 = 离店-入住）")  # 该段离店日期 YYYY-MM-DD（住 N 晚 = 离店-入住）：必填，没有默认值
     guestCount: int = Field(default=1, ge=1, description="入住人数（成人），默认 1")  # 入住人数（成人），默认 1：默认 1，最小 1
-    priceLevel: str = Field(  # 房型档位（经济型 / 舒适型 / 星级酒店 / 民宿 / 青年旅社）：默认 「经济型」
+    priceLevel: str = Field(  # 房型档位（不限 / 经济型 / 舒适型 / 高端豪华 / 民宿 / 青年旅社）
         # 参数：default、description
-        default="经济型", description="房型档位（经济型 / 舒适型 / 星级酒店 / 民宿 / 青年旅社）"
+        default="不限", description="房型档位（不限 / 经济型 / 舒适型 / 高端豪华 / 民宿 / 青年旅社）"
     )  # Field 的参数写完了
     priceMin: float | None = Field(default=None, ge=0, description="每晚最低价硬条件")
     priceMax: float | None = Field(default=None, ge=0, description="每晚最高价硬条件")
