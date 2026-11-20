@@ -15,7 +15,7 @@ import re
 
 from langchain_core.messages import HumanMessage  # 把用户这句话包成模型认的消息
 
-from app.core.events import make_event, ROLE_ASSISTANT  # make_event 造一帧；ROLE_ASSISTANT 是回复帧
+from app.core.events import make_event, ROLE_ASSISTANT, ROLE_SKILLS  # 回复帧和真实步骤状态帧
 from app.core.intent import detect_intent  # 词表意图：判断问天气、问车票
 from app.core.event_stream import EventStream  # 事件流，执行器往里推帧
 from app.agents.handoffs.travel_agent import create_travel_agent, get_llm  # 装配好的 Agent 和模型客户端
@@ -27,6 +27,45 @@ from app.services.reply_cleaning import _scrub_leak_text, _strip_model_weather  
 from app.services.direct_query import _query_fallback_text, try_direct_ticket_query  # 单查一趟车的直查通道
 from app.services.weather_reply import _weather_blocks, try_weather_query  # 天气由代码查，不让模型写
 from app.services.destination_reply import compose_destination_reply, missing_city_sections  # 拼目的地回复，看每座城有没有介绍
+
+
+_STEP_STATUS = {
+    "requirement_collection": ("requirement_collection", "需求整理", "读取并校验本次出行需求"),
+    "destination_recommendation": ("search_destination_guide", "目的地推荐", "结合需求确定目的地与游玩顺序"),
+    "accommodation_planning": ("hotel_query", "酒店住宿", "查询各站住宿候选"),
+    "itinerary_generation": ("itinerary_planning", "行程规划", "生成已确认交通与住宿对应的逐日行程"),
+    "budget_summarization": ("budget_summary", "预算核算", "核对本次行程费用"),
+}
+_TRANSPORT_STATUS = {
+    "train": ("train_query", "高铁查询", "查询各行程段的真实车次与余票"),
+    "flight": ("flight_query", "航班查询", "查询各行程段的真实航班与票价"),
+    "driving": ("map_navigation", "自驾路线", "查询各行程段的驾车路线"),
+}
+
+
+def _status_for_step(step: str | None, values: dict | None = None) -> dict | None:
+    """把状态机真实步骤翻成前端状态条；不使用意图路由器预测的未来技能。"""
+    if not step:
+        return None
+    if step == "transport_planning":
+        requirement = (values or {}).get("user_requirement") or {}
+        selected = set(requirement.get("transport_types") or [])
+        # 交通后处理按 train → flight → driving 依次选择实际执行分支，这里与它保持一致。
+        mode = next((name for name in ("train", "flight", "driving") if name in selected), "train")
+        skill_name, title, desc = _TRANSPORT_STATUS[mode]
+    else:
+        status = _STEP_STATUS.get(step)
+        if status is None:
+            return None
+        skill_name, title, desc = status
+    return {"skill_name": skill_name, "title": title, "desc": desc}
+
+
+def _push_step_status(stream: EventStream, step: str | None, values: dict | None = None) -> None:
+    """只发送此刻真正执行的一步；同一轮推进后可再次调用以更新状态。"""
+    status = _status_for_step(step, values)
+    if status:
+        stream.push(make_event(ROLE_SKILLS, status))
 
 async def _stream_plain(content: str, stream: EventStream) -> str:  # 闲聊走这里：模型边生成边推，用户看着字一个个出来
     """闲聊：直接问模型，边生成边发，不走规划 Agent"""
@@ -202,14 +241,26 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
             # 新会话还没有 current_step，中间件会当成需求收集步，这里也一样看
             turn_step = (pre_snap.values or {}).get("current_step") or "requirement_collection"
         except Exception:  # 读不到也不能崩
+            from types import SimpleNamespace
+            pre_snap = SimpleNamespace(values={})
             turn_step = None  # 当成不知道在哪一步
+
+        # 完整结构化表单代表开始一份新规划，不是对旧行程的自然语言局部修改。
+        # 即使前端复用了旧 conversation id，也要先清掉旧 checkpoint，否则旧的预算/行程步骤会把表单
+        # 误送进“酒店重选”“改天数”等预处理器。
+        form_submission = form is not None
+        if form_submission and (pre_snap.values or {}):
+            from app.services.replan_service import reset_for_form_submission
+            await reset_for_form_submission(agent, config, pre_snap.values or {})
+            pre_snap = await agent.aget_state(config)
+            turn_step = "requirement_collection"
 
         # 目的地步里用户点名换城市：先由代码把需求里的目的地改好（天气、天数下限、提示词都按它），
         # 放在改天数前面："想去石家庄，改成 3 天"要按新目的地算天数下限
         from app.services.destination_wish_service import DestinationResult, apply_destination_wish
         # 先处理换目的地：Agent 跑之前由代码改状态
         _dest = await apply_destination_wish(agent, config, pre_snap.values or {}, content) \
-            if turn_step else DestinationResult()
+            if turn_step and not form_submission else DestinationResult()
         if _dest.wrote:  # 状态改过了
             pre_snap = await agent.aget_state(config)  # 重新取快照，免得后面拿旧数据盖回去
         if _dest.ask:  # 说不清是加还是换
@@ -223,15 +274,16 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
         from app.services.days_change_service import apply_days_change
         # 再处理改天数，要按新目的地算下限
         _days_note, _days_changed = await apply_days_change(agent, config, pre_snap.values or {}, content) \
-            if turn_step else ("", False)
+            if turn_step and not form_submission else ("", False)
         if _days_changed:  # 天数改过了
             pre_snap = await agent.aget_state(config)  # 重新取快照
 
         # 不论本轮开始时在交通、住宿、行程还是预算步骤，都先解析“改航班/酒店便宜点”等重选条件。
         # 条件、回退步骤、旧结果清理在一次状态更新中完成，避免 Agent 先回退后仍读取旧表单。
         from app.services.replan_service import apply_replan_request
-        _replan = await apply_replan_request(agent, config, pre_snap.values or {}, content) \
-            if turn_step else None
+        _replan = await apply_replan_request(
+            agent, config, pre_snap.values or {}, content, form_submission=form_submission,
+        ) if turn_step else None
         _replan_note = _replan.note if _replan and _replan.wrote else ""
         _switch_note = _replan_note if _replan and _replan.transport_mode else ""
         _replan_req = None
@@ -242,6 +294,8 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
             _replan_req = dict((pre_snap.values or {}).get("user_requirement") or {})
             _replan_accommodation_prefs = (pre_snap.values or {}).get("accommodation_search_preferences")
 
+        # 到这里表单重置、改天数和重选条件都已经落库，turn_step 才是本轮真正开始执行的步骤。
+        _push_step_status(stream, turn_step, pre_snap.values or {})
         text = await _collect_reply(agent, input_data, config)  # 状态都改好了，这才让 Agent 跑，整轮跑完只取最后一段
 
         # 跑完这一轮，看看状态机现在什么样
@@ -285,6 +339,11 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
             for m in tail  # 只看这一轮的
         )  # 判断写完了
         body = (snap.values or {}).get("itinerary_body") or None  # 取逐日行程结构
+
+        # 一个 Agent 回合可能调用状态转换工具并立即进入下一步，例如确认目的地后直接查高铁。
+        # 仅在确实推进且不是“行程已经生成完”时更新状态条，避免把已完成后的预算步抢先显示出来。
+        if state_step != turn_step and not itinerary_ready:
+            _push_step_status(stream, state_step, snap.values or {})
 
         # 后处理 1：本地游玩没有城际交通，直接跳到住宿步
         _zero_leg, _dep0 = _zero_leg_guard(snap.values or {})
@@ -359,6 +418,7 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
                         # 哪些城市没机场
                         f"✈️→🚄 航班结构性不可查（无机场码城市：{_no_air}），已降级为高铁并交由高铁分支接管"
                     )  # 日志写完了
+                    _push_step_status(stream, _TRANSPORT_STEP, _vals)
                 except Exception as exc:  # 写状态失败
                     # 记一条，这一轮还按航班继续
                     app_logger.warning(f"⚠️ 航班降级高铁落库失败（本轮按航班分支继续）：{exc}")

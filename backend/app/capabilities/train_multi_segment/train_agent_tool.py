@@ -28,7 +28,7 @@ from app.capabilities.train_multi_segment.train_skill_schema import (  # 高铁�
     TrainSubmitResult,  # 提交的结果
 )  # 导入写完了
 from app.tools.mcp_tools import get_all_mcp_tools  # 取全部 MCP 工具
-from app.tools.mcp_parsers import parse_ticket_rows  # 解析 12306 文本
+from app.tools.mcp_parsers import parse_ticket_rows, raw_ticket_row_count  # 解析 12306 文本并统计原始车次
 from app.utils.logger import app_logger  # 全项目共用的日志对象
 
 # 席别的优先顺序和 mcp_parsers._SEAT_ORDER 一样，保证取到的是同一档票价
@@ -379,6 +379,27 @@ def _valid_clock(value: str | None) -> bool:
     return value is None or bool(re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value))
 
 
+def _station_name(options: list[StationOption], code: str | None) -> str | None:
+    """把用户提交的 station_code 换回 MCP 车次结果中的真实站名。"""
+    if not code:
+        return None
+    return next((item.name.strip() for item in options if item.code == code), None)
+
+
+def _station_key(value: str | None) -> str:
+    """车站比较只忽略首尾/内部空白和展示用“站”后缀，不做城市级模糊匹配。"""
+    key = re.sub(r"\s+", "", str(value or "").strip())
+    return key[:-1] if key.endswith("站") else key
+
+
+def _filter_rows_by_station(rows: list[dict], from_name: str | None, to_name: str | None) -> list[dict]:
+    """MCP 偶尔把站点代码放宽成全城结果；后端必须再次精确核对起终点。"""
+    expected_from, expected_to = _station_key(from_name), _station_key(to_name)
+    return [row for row in rows
+            if (not expected_from or _station_key(row.get("from")) == expected_from)
+            and (not expected_to or _station_key(row.get("to")) == expected_to)]
+
+
 async def requery_train_segment(cache_key: str, segment_id: str, candidate_version: int,
                                 criteria: TrainSearchCriteria, *,
                                 save_card: Callable[[TrainMultiSegmentPayload], Awaitable[None]] | None = None,
@@ -413,10 +434,19 @@ async def requery_train_segment(cache_key: str, segment_id: str, candidate_versi
             return TrainRequeryResult(ok=False, code="QUERY_FAILED", msg="12306 数据源暂不可用", segment=segment)
         from_value = criteria.from_station_code or segment.from_
         to_value = criteria.to_station_code or segment.to
+        from_name = _station_name(segment.from_station_options, criteria.from_station_code)
+        to_name = _station_name(segment.to_station_options, criteria.to_station_code)
+        app_logger.info(
+            f"🚄 段级重查 {segment_id} 查询参数：date={segment.date} "
+            f"from={from_value}({from_name or segment.from_}) to={to_value}({to_name or segment.to}) "
+            f"seat={criteria.seat_type} time={start or '*'}~{end or '*'}"
+        )
         try:
             raw = await tool.ainvoke({"date": segment.date, "fromStation": from_value, "toStation": to_value})
+            raw_count = raw_ticket_row_count(raw)
             rows = parse_ticket_rows(raw)
-            full = _rows_to_options(rows, criteria.seat_type, 200)
+            station_rows = _filter_rows_by_station(rows, from_name, to_name)
+            full = _rows_to_options(station_rows, criteria.seat_type, 200)
         except Exception as exc:
             app_logger.warning(f"⚠️ 段级重查 {segment_id} 失败：{exc}")
             return TrainRequeryResult(ok=False, code="QUERY_FAILED", msg="12306 查询失败，旧候选已保留", segment=segment)
@@ -424,6 +454,12 @@ async def requery_train_segment(cache_key: str, segment_id: str, candidate_versi
         full = list(segment.full_train_list or segment.train_list)
     matched = [x for x in full if (not start or x.startTime >= start) and (not end or x.startTime <= end)]
     available = [x for x in matched if ticket_available(x.ticketStatus)]
+    if needs_query:
+        app_logger.info(
+            f"🚄 段级重查 {segment_id} 结果计数：原始={raw_count} 解析={len(rows)} "
+            f"精确车站过滤后={len(station_rows)} 席别转换后={len(full)} "
+            f"最终条件过滤后={len(matched)} 可购={len(available)}"
+        )
     status = "OK" if available else ("NO_AVAILABLE_TICKET" if matched else "NO_MATCH")
     updated = segment.model_copy(update={"candidate_version": segment.candidate_version + 1,
         "criteria": criteria, "full_train_list": full, "train_list": matched[:10], "query_status": status,

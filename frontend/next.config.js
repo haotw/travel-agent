@@ -1,5 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // 允许同一 Wi-Fi 下的手机访问开发服务器及其 HMR/静态资源。
+  allowedDevOrigins: ['192.168.31.29'],
   reactStrictMode: true,
   // 生产环境开启响应压缩，减少传输体积
   compress: true,

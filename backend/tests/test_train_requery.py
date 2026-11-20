@@ -15,6 +15,7 @@ from app.capabilities.train_multi_segment.train_skill_schema import (
     StationOption, TrainLeg, TrainMultiSegmentPayload, TrainOption, TrainSearchCriteria, TrainSegment,
     TrainSubmitPayload, TrainSubmitSelection,
 )
+from app.tools.mcp_parsers import raw_ticket_row_count
 
 
 def option(no: str, start: str, start_station: str = "北京南", end_station: str = "上海虹桥",
@@ -171,6 +172,59 @@ def test_station_parser_accepts_city_keyed_nested_records():
                  {"station_name": "北京南", "station_code": "VNP"}]
     })
     assert [(x.name, x.code) for x in parsed] == [("北京", "BJP"), ("北京南", "VNP")]
+
+
+def test_raw_ticket_row_count_is_independent_from_seat_lines():
+    raw = [{"type": "text", "text": (
+        "车次|出发站 -> 到达站|出发时间 -> 到达时间|历时\n"
+        "C100 北京南(telecode:VNP) -> 天津(telecode:TJP) 08:00 -> 08:30 历时：00:30\n"
+        "- 二等座: 有票 54.5元\n"
+        "C102 北京南(telecode:VNP) -> 天津西(telecode:TXP) 09:00 -> 09:35 历时：00:35\n"
+        "- 二等座: 有票 58元\n"
+        "1461 北京(telecode:BJP) -> 天津(telecode:TJP) 10:00 -> 11:00 历时：01:00\n"
+        "- 硬座: 有票 20元\n"
+    )}]
+    assert raw_ticket_row_count(raw) == 3
+
+
+@pytest.mark.asyncio
+async def test_station_requery_filters_city_wide_mcp_results_to_exact_station(monkeypatch):
+    class BroadCityTool:
+        def __init__(self):
+            self.args = None
+
+        async def ainvoke(self, args):
+            self.args = args
+            return [{"type": "text", "text": (
+                "车次|出发站 -> 到达站|出发时间 -> 到达时间|历时\n"
+                "C100 北京南(telecode:VNP) -> 天津(telecode:TJP) 08:00 -> 08:30 历时：00:30\n"
+                "- 二等座: 有票 54.5元\n"
+                "C102 北京南(telecode:VNP) -> 天津西(telecode:TXP) 09:00 -> 09:35 历时：00:35\n"
+                "- 二等座: 有票 58元\n"
+                "C104 北京(telecode:BJP) -> 天津西(telecode:TXP) 10:00 -> 10:40 历时：00:40\n"
+                "- 二等座: 有票 60元\n"
+            )}]
+
+    key = "ip002-exact-station"
+    current = segment().model_copy(update={
+        "to": "天津",
+        "from_station_options": [StationOption(name="北京", code="BJP"),
+                                 StationOption(name="北京南", code="VNP")],
+        "to_station_options": [StationOption(name="天津", code="TJP"),
+                               StationOption(name="天津西", code="TXP")],
+    })
+    tool._PAYLOAD_CACHE.store(TrainMultiSegmentPayload(segments=[current]), key)
+    query = BroadCityTool()
+    monkeypatch.setattr(tool, "_QUERY_TOOL", query)
+
+    result = await requery_train_segment(key, "s1", 1, TrainSearchCriteria(
+        from_station_code="VNP", to_station_code="TXP", seat_type="二等座"))
+
+    assert result.code == "OK"
+    assert query.args == {"date": current.date, "fromStation": "VNP", "toStation": "TXP"}
+    assert [(item.trainNo, item.startStation, item.endStation) for item in result.segment.train_list] == [
+        ("C102", "北京南", "天津西")
+    ]
 
 
 @pytest.mark.asyncio

@@ -14,7 +14,7 @@ import json
 import time
 
 from pydantic import BaseModel, Field
-from app.core.events import ROLE_ASSISTANT, make_event
+from app.core.events import ROLE_ASSISTANT, ROLE_SKILLS, make_event
 from app.core.intent import detect_intent
 from app.config import settings
 from app.schemas.message import CityStay
@@ -251,6 +251,10 @@ async def _collect_context(req: ExpressRequirement, stream) -> dict:
     from app.tools.mcp_parsers import _CITY_IATA, flight_price_args
     from app.tools.mcp_tools import get_flight_tools, get_train_tools, get_hotel_tools, get_weather_tools
 
+    stream.push(make_event(ROLE_SKILLS, {
+        "skill_name": "parallel_travel_query", "title": "实时查询",
+        "desc": "并行查询交通、酒店与天气",
+    }))
     stream.push(make_event(ROLE_ASSISTANT, "⚡ 已锁定需求，正在并行查询交通、酒店与天气…\n"))
 
     flight_tools = await get_flight_tools()
@@ -727,6 +731,10 @@ async def _generate_itinerary(req: ExpressRequirement, sel: dict, stream) -> lis
     # 遇到 429/5xx 会把整份行程从头重写，最多 10 次，重试只打到标准 logging，app.log 里看不到。
     # 11-05 那一单 4 天行程这一步等了 186 秒，状态机同样的活 30~60 秒（第 28 轮）
     llm = get_qwen_llm()
+    stream.push(make_event(ROLE_SKILLS, {
+        "skill_name": "itinerary_planning", "title": "行程规划",
+        "desc": "根据已确认的交通与住宿生成逐日行程",
+    }))
     stream.push(make_event(ROLE_ASSISTANT, "\n📝 正在生成逐日行程…\n"))
     # 逐日行程的结构全项目只有一份：直接用 itinerary_tools 里的 ItineraryBody 和整理函数，
     # 快速通道和状态机不会各写一套
@@ -980,6 +988,7 @@ async def sync_express_state(conversation_id: str, req: ExpressRequirement,
     from app.agents.handoffs.travel_agent import create_travel_agent
     from app.models.base import async_session_maker
     from app.services.itinerary_plan_service import get_plan
+    from app.services.replan_service import fresh_form_reset_update
 
     itinerary_list: list = []
     if plan_id:
@@ -1014,7 +1023,9 @@ async def sync_express_state(conversation_id: str, req: ExpressRequirement,
     # 一个认得的都没勾时写 None，别替用户填 "driving"：回到状态机后会据此走自驾卡片，
     # 等于凭空认定用户要自驾（switch_transport_mode 清空交通方式时也是写 None）
     transport = next((m for m in req.transport_types if m in {"train", "flight", "driving"}), None)
-    updates = {
+    # 自动确认快速通道不会进入 chat_stream_executor，也必须把完整表单当成一份新规划：
+    # 先合并同一份重置字段，再用本轮结果覆盖，防止复用旧 conversation id 时残留重选条件或旧行程。
+    updates = {**fresh_form_reset_update(),
         "messages": [
             HumanMessage(content=(
                 f"[{'自动确认表单' if req.auto_confirm else '多目的地行程'}] "

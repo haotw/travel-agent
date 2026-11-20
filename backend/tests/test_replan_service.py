@@ -5,7 +5,13 @@ from types import SimpleNamespace
 import pytest
 
 from app.core.state import CLEAR
-from app.services.replan_service import _price_bounds, apply_replan_request, parse_accommodation_intent
+from app.services.replan_service import (
+    _price_bounds,
+    apply_replan_request,
+    fresh_form_reset_update,
+    parse_accommodation_intent,
+    reset_for_form_submission,
+)
 
 
 def base_state(step: str = "budget_summarization") -> dict:
@@ -142,7 +148,48 @@ def test_train_times_are_never_parsed_as_hotel_price_range():
 def test_hotel_price_ranges_require_price_semantics():
     assert _price_bounds("酒店每晚300-500元") == (300.0, 500.0)
     assert _price_bounds("预算调整为300～500元/晚") == (300.0, 500.0)
+    assert _price_bounds("住宿预算500元以内") == (None, 500.0)
+    assert _price_bounds("每晚不低于300元") == (300.0, None)
     assert _price_bounds("车次时间13:33-17:35") == (None, None)
+
+
+def test_trip_budget_is_never_parsed_as_nightly_hotel_price():
+    form_text = (
+        "我想去天津、上海旅行，请帮我规划行程。\n"
+        "- 预算：每人3000-8000元\n"
+        "- 酒店偏好：舒适型\n"
+        "- 每站天数：天津2天、上海3天"
+    )
+    assert _price_bounds(form_text) == (None, None)
+
+
+def test_fresh_form_reset_clears_old_planning_outputs():
+    update = fresh_form_reset_update()
+    assert update["current_step"] == "requirement_collection"
+    assert update["user_requirement"] is None
+    assert update["selected_destination"] is None
+    assert update["selected_transport"] is None
+    assert update["selected_hotels"] is None
+    assert update["itinerary_body"] == CLEAR
+    assert update["budget"] == CLEAR
+    assert update["pending_destination"] is None
+    assert update["replan_backup"] is None
+
+
+@pytest.mark.asyncio
+async def test_complete_form_resets_old_checkpoint_and_never_runs_replan():
+    state = base_state("budget_summarization")
+    agent = FakeAgent(state)
+    assert await reset_for_form_submission(agent, {}, state)
+    assert agent.calls[0]["current_step"] == "requirement_collection"
+
+    result = await apply_replan_request(
+        agent, {}, state,
+        "预算：每人3000-8000元；酒店偏好：舒适型",
+        form_submission=True,
+    )
+    assert not result.wrote
+    assert len(agent.calls) == 1
 
 
 @pytest.mark.asyncio

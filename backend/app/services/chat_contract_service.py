@@ -8,13 +8,13 @@ from sqlalchemy import select  # select 拼查询语句
 from sqlalchemy.ext.asyncio import AsyncSession  # 数据库会话的类型
 
 from app.core.events import (  # 从 app.core.events 导入下面这些
-    make_event, ROLE_SKILLS, ROLE_DONE, ROLE_ERROR, ROLE_ITINERARY,  # make_event（拼一条事件）；ROLE_SKILLS 技能帧
+    make_event, ROLE_DONE, ROLE_ERROR, ROLE_ITINERARY,
     ROLE_ASSISTANT,  # ROLE_ASSISTANT 回复帧
     ROLE_SKILL_UI,  # ROLE_SKILL_UI 卡片帧
 )  # 导入写完了
 from app.core.event_stream import EventStream  # 事件流
 from app.core.intent import detect_intent  # 词表意图：判断勾没勾自动确认
-from app.agents.routers.chat_router import chat_route, RouterResult, SelectedSkill  # 从 app.agents.routers.chat_router 拿
+from app.agents.routers.chat_router import chat_route, RouterResult  # 从 app.agents.routers.chat_router 拿
 from app.services.chat_stream_executor import execute_turn  # execute_turn：跑一轮：规划类的消息交给 Agent
 from app.services.direct_query import try_direct_ticket_query  # try_direct_ticket_query：像是单独问一趟车、一班飞机的
 from app.services.itinerary_plan_service import generate_plan, latest_plan_id  # generate_plan：把行程整理成清单存进数据库
@@ -30,21 +30,12 @@ def _hit_auto_confirm(content: str) -> bool:  # 定义函数 _hit_auto_confirm�
 def _router_from_form(form: dict) -> RouterResult:  # 定义函数 _router_from_form：收 form，返回 RouterResult
     """前端提交了规划表单：一定是规划，不用再让模型判断意图（省一次模型调用）
 
-    skills 只是前端状态条上显示的"本轮会用到的技能"，按表单勾的交通方式列出来
+    状态条不在这里预告未来步骤。真实执行状态由 execute_turn 在读取 current_step 后逐步发送，
+    否则目的地尚未确认时就会先后显示交通、酒店，前端最后只剩下并未执行的“酒店住宿”。
     """
-    modes = {"train": ("train_query", "高铁查询"), "flight": ("flight_query", "航班查询"),  # modes 是一个字典，内容在下面
-             "driving": ("map_navigation", "地图导航")}  # 键 driving：（「map_navigation」、「地图导
-    # skills 存这 1 项
-    skills = [SelectedSkill(skill_name="itinerary_planning", title="行程规划", desc="按表单需求规划行程")]
-    for m in form.get("transport_types") or ["train"]:  # 挨个遍历 form 里的 transport_types，每次拿到 m
-        if m in modes:  # m 在 modes 里就走这里
-            # 把 新建的 SelectedSkill 加到 skills 末尾
-            skills.append(SelectedSkill(skill_name=modes[m][0], title=modes[m][1], desc=f"查询各段{modes[m][1]}"))
-    # 把 新建的 SelectedSkill 加到 skills 末尾
-    skills.append(SelectedSkill(skill_name="hotel_query", title="酒店住宿", desc="查询各站酒店报价"))
     # 建 RouterResult 对象返回
     return RouterResult(is_itinerary_planning=True, inference_log="[表单] 前端提交了规划表单，直接进入规划",
-                        skills=skills)  # 命中的技能，直接用变量 skills
+                        skills=[])
 
 
 class _SkillUiRecorder:  # 定义类 _SkillUiRecorder
@@ -224,11 +215,6 @@ async def _produce(  # 定义异步函数 _produce：收 db、user_id、conversa
                 "\U0001F684 车次已确认，正在为您规划住宿…\n" if force_planning  # 卡片续跑时的提示语
                 else "\u2708\ufe0f 正在为您规划行程，请稍候…\n"  # 普通规划的提示语
             )))  # 后台任务建好了
-
-        for s in router.skills:  # 把这一轮会用到的技能挨个告诉前端
-            stream.push(make_event(ROLE_SKILLS, {  # 推一帧 skills，前端状态条靠它显示
-                "skill_name": s.skill_name, "title": s.title, "desc": s.desc,  # 这一行放：skill_name、标题、desc
-            }))  # stream.push 的参数写完了
 
         # 7. 勾了"全程交给 AI"的表单，看能不能走快速通道
         express_req = None

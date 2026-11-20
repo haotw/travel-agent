@@ -45,24 +45,34 @@ _TYPE_PATTERNS = (
 )
 _NEG_TYPE_BEFORE = re.compile(r"(?:不要|不住|不选|取消|放弃|别住|别选)[^，,。；;]{0,3}$")
 
+_LODGING_PRICE_PREFIX = r"(?:(?:酒店|住宿|民宿|客栈|旅馆|宾馆|房间)(?:每晚|一晚|房价|价格|预算)?|(?:每晚|一晚|房价))"
 _PRICE_RANGE_PREFIX_RE = re.compile(
-    r"(?:酒店|住宿)?(?:每晚|一晚|房价|价格|预算)\s*(?:控制在|大约|约)?\s*"
+    rf"{_LODGING_PRICE_PREFIX}\s*(?:控制在|大约|约)?\s*"
     r"(\d+(?:\.\d+)?)\s*(?:元)?\s*(?:[-~～—到至])\s*"
     r"(\d+(?:\.\d+)?)\s*(?:元)?(?:\s*(?:每晚|一晚|/晚))?"
 )
 _PRICE_RANGE_SUFFIX_RE = re.compile(
     r"(\d+(?:\.\d+)?)\s*(?:元)?\s*(?:[-~～—到至])\s*"
-    r"(\d+(?:\.\d+)?)\s*元(?:\s*(?:每晚|一晚|/晚))?"
+    r"(\d+(?:\.\d+)?)\s*元\s*(?:每晚|一晚|/晚|每夜|/夜)"
 )
 _PRICE_MAX_BEFORE_RE = re.compile(
-    r"(?:每晚|一晚|房价)?[^，,。；;]{0,8}?(?:不要超过|不要高于|不超过|不高于|最多|上限|控制在)\s*"
+    rf"{_LODGING_PRICE_PREFIX}[^，,。；;]{{0,8}}?(?:不要超过|不要高于|不超过|不高于|最多|上限|控制在)\s*"
     r"(\d+(?:\.\d+)?)\s*(?:元)?"
 )
-_PRICE_MAX_AFTER_RE = re.compile(
-    r"(\d+(?:\.\d+)?)\s*(?:元)?(?:\s*(?:每晚|一晚|/晚))?\s*(?:以内|以下|封顶)"
+_PRICE_MAX_CONTEXT_AFTER_RE = re.compile(
+    rf"{_LODGING_PRICE_PREFIX}\s*(?:控制在|大约|约)?\s*(\d+(?:\.\d+)?)\s*(?:元)?\s*(?:以内|以下|封顶)"
 )
-_PRICE_MIN_RE = re.compile(
-    r"(?:每晚|一晚|房价)?[^，,。；;]{0,8}?(?:至少|不低于)\s*(\d+(?:\.\d+)?)\s*(?:元)?"
+_PRICE_MAX_UNIT_AFTER_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*元\s*(?:每晚|一晚|/晚|每夜|/夜)\s*(?:以内|以下|封顶)"
+)
+_PRICE_MIN_BEFORE_RE = re.compile(
+    rf"{_LODGING_PRICE_PREFIX}[^，,。；;]{{0,8}}?(?:至少|不低于)\s*(\d+(?:\.\d+)?)\s*(?:元)?"
+)
+_PRICE_MIN_CONTEXT_AFTER_RE = re.compile(
+    rf"{_LODGING_PRICE_PREFIX}\s*(\d+(?:\.\d+)?)\s*(?:元)?\s*(?:以上|起)"
+)
+_PRICE_MIN_UNIT_AFTER_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*元\s*(?:每晚|一晚|/晚|每夜|/夜)\s*(?:以上|起)"
 )
 _UNCHANGED_RE = re.compile(r"保持不变|不变|照旧|不用改|别动")
 
@@ -111,14 +121,16 @@ def _explicit_accommodation_type(text: str) -> Optional[str]:
 
 
 def _price_bounds(text: str) -> tuple[Optional[float], Optional[float]]:
-    # 区间必须带“每晚/房价/酒店价格”等前缀，或至少以“元”结尾。
-    # 不能再把车次 06:37-07:14 中间的 37-07 当成 7～37 元。
+    # 区间必须带“每晚/房价/酒店价格”等前缀，或带明确的“元/晚”后缀。
+    # “每人预算 3000-8000 元”是整趟旅行预算，绝不能再当成酒店每晚价格。
     ranged = _PRICE_RANGE_PREFIX_RE.search(text) or _PRICE_RANGE_SUFFIX_RE.search(text)
     if ranged:
         first, second = float(ranged.group(1)), float(ranged.group(2))
         return min(first, second), max(first, second)
-    maximum = _PRICE_MAX_BEFORE_RE.search(text) or _PRICE_MAX_AFTER_RE.search(text)
-    minimum = _PRICE_MIN_RE.search(text)
+    maximum = (_PRICE_MAX_BEFORE_RE.search(text) or _PRICE_MAX_CONTEXT_AFTER_RE.search(text)
+               or _PRICE_MAX_UNIT_AFTER_RE.search(text))
+    minimum = (_PRICE_MIN_BEFORE_RE.search(text) or _PRICE_MIN_CONTEXT_AFTER_RE.search(text)
+               or _PRICE_MIN_UNIT_AFTER_RE.search(text))
     return (
         float(minimum.group(1)) if minimum else None,
         float(maximum.group(1)) if maximum else None,
@@ -314,9 +326,35 @@ def _backup(state: dict) -> dict:
     return copy.deepcopy({key: (state or {}).get(key) for key in fields})
 
 
-async def apply_replan_request(agent: Any, config: dict, state: dict, content: str) -> ReplanResult:
+def fresh_form_reset_update() -> dict:
+    """完整结构化表单开始一份新规划：清空旧 checkpoint 的规划产物并回到需求收集。"""
+    update = rollback_state_update("requirement_collection")
+    update.update({
+        "auto_confirm": None,
+        "trip_form": None,
+        "pending_destination": None,
+        "replan_backup": None,
+    })
+    return update
+
+
+async def reset_for_form_submission(agent: Any, config: dict, state: dict) -> bool:
+    """旧会话收到完整表单时原子重置；新会话没有状态时无需预写 checkpoint。"""
+    if not state:
+        return False
+    from app.services.state_writer import write_state
+    await write_state(agent, config, fresh_form_reset_update())
+    app_logger.info("🆕 收到完整旅行表单：已清除旧规划状态，从需求收集重新开始")
+    return True
+
+
+async def apply_replan_request(
+    agent: Any, config: dict, state: dict, content: str, *, form_submission: bool = False,
+) -> ReplanResult:
     """识别跨步骤交通/住宿修改，并一次写入新条件、回退步骤、清理旧结果。"""
     raw = str(content or "").strip()
+    if form_submission:  # 完整表单是新规划，不是对旧行程的交通/住宿局部修改
+        return ReplanResult()
     # 卡片提交接口为了续跑状态机，会拼一条内部“用户消息”，里面含车次时刻和“推荐住宿”。
     # 它不是用户新提出的修改要求，绝不能交给价格/交通重选解析器。
     if not raw or raw.startswith(_SYSTEM_RESUME_PREFIXES):
@@ -381,4 +419,6 @@ __all__ = [
     "ReplanResult",
     "parse_accommodation_intent",
     "apply_replan_request",
+    "fresh_form_reset_update",
+    "reset_for_form_submission",
 ]
