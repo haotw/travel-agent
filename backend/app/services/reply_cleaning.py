@@ -17,6 +17,16 @@ import re  # re：清理全靠正则
 # 只去掉标记本身，标记后面的字留着——漏出来的 ✿RETURN✿ 后面跟的就是正式回答，整行删会把回答一起删掉
 _LEAK_MARK_RE = re.compile(r"✿[A-Z_]{2,12}✿\s*[:：]?\s*|你可以在回复中插入以下命令[^\n]*")
 
+# 某些模型会把工具调用按 XML 风格写进 content，而不是放进结构化 tool_calls。
+# 完整块要整体删除，不能只删标签后留下 query 内容，否则用户仍会看到内部搜索词。
+_XML_TOOL_BLOCK_RE = re.compile(r"<tool_call\b[^>]*>.*?</tool_call\s*>", re.IGNORECASE | re.DOTALL)
+_XML_TOOL_OPEN_RE = re.compile(r"^\s*<tool_call\b[^>]*>\s*$", re.IGNORECASE)
+_XML_TOOL_CLOSE_RE = re.compile(r"^\s*</tool_call\s*>\s*$", re.IGNORECASE)
+_XML_TOOL_TAG_LINE_RE = re.compile(
+    r"^\s*</?(?:tool_call|function(?:=[^>]*)?|parameter(?:=[^>]*)?)(?:\s[^>]*)?>\s*$",
+    re.IGNORECASE,
+)
+
 # 千问复述自带工具调用格式时常说的话（全仓库搜过，这些话不在项目的任何提示词里）
 _TEMPLATE_SENTENCES = (
     "将json格式结果转换为用户可读的信息",  # 模型复述调用格式时的固定说法
@@ -45,11 +55,22 @@ def _scrub_leak_text(text: str) -> str:  # 清掉协议标记和工具痕迹
     """删掉协议标记和工具痕迹：先按行删，再一句句删提到工具名、复述调用格式的句子；没有就原样返回"""
     if not text:  # 空的
         return text  # 原样返回
+    text = _XML_TOOL_BLOCK_RE.sub("", text)
     lines: list[str] = []  # 留下的行放这
+    inside_xml_tool = False
     for raw in text.splitlines(keepends=True):  # 按行处理，保留换行符
+        if _XML_TOOL_OPEN_RE.match(raw.strip()):
+            inside_xml_tool = True
+            continue
+        if inside_xml_tool:
+            if _XML_TOOL_CLOSE_RE.match(raw.strip()):
+                inside_xml_tool = False
+            continue
         ln = _LEAK_MARK_RE.sub("", raw)  # 先删协议标记，后面的字留着
         if ln != raw and not ln.strip():  # 删完这一行就空了
             continue                                  # 整行都是协议标记
+        if _XML_TOOL_TAG_LINE_RE.search(ln.strip()):
+            continue                                  # 残留或不完整的 XML 工具标签
         if _PARAM_LINE_RE.search(ln.strip()):  # 是参数行
             continue                                  # 参数行
         lines.append(ln)  # 留下这一行

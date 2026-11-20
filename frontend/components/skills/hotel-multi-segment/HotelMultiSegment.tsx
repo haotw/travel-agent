@@ -301,6 +301,7 @@ function HotelMultiSegment({
           mode: segment.mode,
           hotel_id: segment.mode === 'hotel' ? picked : '',
           brand_id: segment.mode === 'brand' ? picked : '',
+          candidate_version: segment.candidate_version ?? 1,
         };
       }),
     });
@@ -361,6 +362,12 @@ function HotelMultiSegment({
                 {currentSegment.priceLevel} · {currentSegment.guestCount} 人
               </span>
             </div>
+            {currentSegment.criteriaLabel && (
+              <p className="mt-2 text-xs font-medium text-primary">
+                <i className="fa-solid fa-filter mr-1" />
+                当前条件：{currentSegment.criteriaLabel}
+              </p>
+            )}
           </div>
 
           {/* 明确标注本步候选所属城市：用户必须一眼看出"这几家酒店是哪个地方的" */}
@@ -381,7 +388,8 @@ function HotelMultiSegment({
             {currentEmpty ? (
               /* 该段无任何候选（整段降级）：如实告知，不提供任何替代候选 */
               <p className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-700">
-                该段暂未查询到住宿候选，请返回上一步或稍后在对话中重新查询。
+                {currentSegment.queryMessage || '该段暂未查询到住宿候选，请返回上一步或稍后在对话中重新查询。'}
+                {currentSegment.queryStatus === 'no_match' && ' 可放宽当前条件，或在对话中回复“恢复原方案”。'}
               </p>
             ) : currentSegment.mode === 'hotel' ? (
               currentSegment.hotel_list.map((hotel) => (
@@ -427,6 +435,11 @@ function HotelMultiSegment({
                     {segment.checkInDate} 至 {segment.checkOutDate} · {segment.priceLevel}
                   </span>
                 </div>
+                {segment.criteriaLabel && (
+                  <p className="mb-2 text-xs font-medium text-primary">
+                    当前条件：{segment.criteriaLabel}
+                  </p>
+                )}
                 {hotel ? (
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-text-main">
                     <span className="font-serif font-bold text-text-serif">{hotel.hotelName}</span>

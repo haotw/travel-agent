@@ -163,6 +163,11 @@ class TravelState(AgentState):  # 整张状态表：每个会话一份，存在 
     leg_selections: NotRequired[dict[str, str]]
     # 当前行程每段高铁的站点/时间筛选；只随本会话 checkpoint 保存，不写长期记忆
     leg_search_preferences: NotRequired[dict[str, dict]]
+    # 当前行程住宿重查条件。default 作用于全部城市，cities[城市] 可覆盖；只影响本次行程，
+    # 不写长期记忆。字段包含 type/direction/price_min/price_max/star_min/star_max/excluded_names 等。
+    accommodation_search_preferences: NotRequired[dict[str, dict]]
+    # 回退重选前的已确认方案快照。新条件无结果时可据此恢复，避免回退时先把比较基线清掉。
+    replan_backup: NotRequired[dict]
 
     # ========== 最终结果 ==========
     # 挂了上面的合并规则，同一步里有人写空值也不会把结果冲掉

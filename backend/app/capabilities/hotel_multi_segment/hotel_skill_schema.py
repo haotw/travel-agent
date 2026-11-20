@@ -68,6 +68,16 @@ class HotelSegmentInput(BaseModel):  # 定义数据模型 HotelSegmentInput，py
         # 参数：default、description
         default="经济型", description="房型档位（经济型 / 舒适型 / 星级酒店 / 民宿 / 青年旅社）"
     )  # Field 的参数写完了
+    priceMin: float | None = Field(default=None, ge=0, description="每晚最低价硬条件")
+    priceMax: float | None = Field(default=None, ge=0, description="每晚最高价硬条件")
+    starMin: float | None = Field(default=None, ge=0, le=5, description="最低星级/评分硬条件")
+    starMax: float | None = Field(default=None, ge=0, le=5, description="最高星级/评分硬条件")
+    sortPreference: Literal["default", "cheaper", "better"] = Field(
+        default="default", description="相对重选的排序偏好"
+    )
+    excludedHotels: list[str] = Field(default_factory=list, description="必须排除的当前门店名")
+    requiredTags: list[str] = Field(default_factory=list, description="酒店数据源支持的硬标签")
+    criteriaLabel: str = Field(default="", description="当前生效条件的用户可读说明")
 
 
 class HotelMultiSegmentItem(BaseModel):  # 定义数据模型 HotelMultiSegmentItem，pydantic 帮着校验字段
@@ -81,6 +91,12 @@ class HotelMultiSegmentItem(BaseModel):  # 定义数据模型 HotelMultiSegmentI
     checkOutDate: str = Field(description="该段离店日期 YYYY-MM-DD")  # 该段离店日期 YYYY-MM-DD：必填，没有默认值
     guestCount: int = Field(description="入住人数")  # 入住人数：必填，没有默认值
     priceLevel: str = Field(description="房型档位，如 经济型")  # 房型档位，如 经济型：必填，没有默认值
+    criteriaLabel: str = Field(default="", description="当前生效筛选条件")
+    candidate_version: int = Field(default=1, ge=1, description="该城市候选版本；重查后递增")
+    queryStatus: Literal["ok", "no_match", "query_failed", "unavailable"] = Field(
+        default="ok", description="查询结果类型；无匹配与数据源失败必须区分"
+    )
+    queryMessage: str = Field(default="", description="该城市无候选时的准确原因")
     mode: HotelMode = Field(  # 该段渲染模式：hotel=真实门店列表：必填，没有默认值
         description='该段渲染模式：hotel=真实门店列表；brand=品牌兜底列表（实时报价不可用）'  # 字段说明，文档和模型都看它：「该段渲染模式：hotel=真…」
     )  # Field 的参数写完了
@@ -112,6 +128,7 @@ class HotelSubmitSelection(BaseModel):  # 定义数据模型 HotelSubmitSelectio
     mode: HotelMode = Field(default="hotel", description="该段模式，必须与下发 payload 一致")
     hotel_id: str = Field(default="", description='mode="hotel" 时必填，如 h1-1')  # mode="hotel" 时必填，如 h1-1：默认 空字符串
     brand_id: str = Field(default="", description='mode="brand" 时必填，如 b2-1')  # mode="brand" 时必填，如 b2-1：默认 空字符串
+    candidate_version: int = Field(default=1, ge=1, description="提交时看到的候选版本")
 
 
 class HotelMultiSegmentSubmitPayload(BaseModel):  # 定义数据模型 HotelMultiSegmentSubmitPayload，pydantic 帮着校验字段
@@ -134,7 +151,7 @@ class HotelMultiSegmentSubmitResult(BaseModel):  # 定义数据模型 HotelMulti
             # 传 「结果码：OK / NO_PA…」
             "结果码：OK / NO_PAYLOAD / EMPTY_SELECTION / INVALID_PAYLOAD / SEGMENT_NOT_FOUND / "
             "MODE_MISMATCH / MISSING_HOTEL_ID / MISSING_BRAND_ID / HOTEL_NOT_FOUND / "  # 文字接上一行（相邻字符串 Python 会自动拼起来）
-            "BRAND_NOT_FOUND / INCOMPLETE / STEP_MISMATCH"  # 文字接上一行（相邻字符串 Python 会自动拼起来）
+            "BRAND_NOT_FOUND / INCOMPLETE / STALE_CANDIDATE / STEP_MISMATCH"  # 文字接上一行（相邻字符串 Python 会自动拼起来）
         )  # 括号收尾
     )  # Field 的参数写完了
     msg: str = Field(description="面向 Agent 的中文说明")  # 面向 Agent 的中文说明：必填，没有默认值

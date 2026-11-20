@@ -372,6 +372,13 @@ export interface HotelSegment {
   guestCount: number;
   /** 房型档位，如 经济型 / 舒适型 / 星级酒店 / 民宿 */
   priceLevel: string;
+  /** 本轮实际生效的筛选条件，如“经济型｜≤500 元/晚” */
+  criteriaLabel?: string;
+  /** 该城市当前候选版本，重查后递增 */
+  candidate_version?: number;
+  /** ok / no_match / query_failed / unavailable */
+  queryStatus?: string;
+  queryMessage?: string;
   /** 该段渲染模式（每段独立判定，可混合） */
   mode: HotelMode;
   /** 门店候选；mode='brand' 时恒为空数组 */
@@ -408,6 +415,7 @@ export interface HotelMultiSegmentSubmitPayload {
     mode: HotelMode;
     hotel_id: string;
     brand_id: string;
+    candidate_version: number;
   }>;
 }
 
@@ -453,6 +461,14 @@ export const HOTEL_SKILL_INPUT_SCHEMA = {
             type: 'string',
             description: '房型档位（经济型 / 舒适型 / 星级酒店 / 民宿 / 青年旅社），默认经济型',
           },
+          priceMin: { type: 'number', minimum: 0, description: '每晚最低价硬条件' },
+          priceMax: { type: 'number', minimum: 0, description: '每晚最高价硬条件' },
+          starMin: { type: 'number', minimum: 0, maximum: 5, description: '最低星级/评分' },
+          starMax: { type: 'number', minimum: 0, maximum: 5, description: '最高星级/评分' },
+          sortPreference: { type: 'string', enum: ['default', 'cheaper', 'better'] },
+          excludedHotels: { type: 'array', items: { type: 'string' } },
+          requiredTags: { type: 'array', items: { type: 'string' } },
+          criteriaLabel: { type: 'string', description: '当前生效条件说明' },
         },
       },
     },
@@ -504,6 +520,14 @@ export const HOTEL_SKILL_OUTPUT_SCHEMA = {
           checkOutDate: { type: 'string', description: '离店日期 YYYY-MM-DD' },
           guestCount: { type: 'integer', description: '入住人数' },
           priceLevel: { type: 'string', description: '房型档位' },
+          criteriaLabel: { type: 'string', description: '当前生效筛选条件' },
+          candidate_version: { type: 'integer', minimum: 1, description: '该城市候选版本' },
+          queryStatus: {
+            type: 'string',
+            enum: ['ok', 'no_match', 'query_failed', 'unavailable'],
+            description: '查询结果类型',
+          },
+          queryMessage: { type: 'string', description: '无候选时的准确原因' },
           mode: {
             type: 'string',
             enum: ['hotel', 'brand'],

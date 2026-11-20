@@ -75,7 +75,7 @@ function SkillBlock({ frame, messageId }: { frame: SkillUiFrame; messageId: stri
         onSubmit={handleSubmit}
         submitting={submitting}
         submitted={submitted}
-        initialSelections={persisted?.selections}
+        initialSelections={persisted?.selections ?? frame.initial_selections}
         onRequery={frame.skill_name === 'train_multi_segment' ? handleRequery : undefined}
       />
     </div>

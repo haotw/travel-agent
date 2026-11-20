@@ -89,6 +89,8 @@ export interface SkillUiFrame {
   /** [MERGE] 修复 167：已提交账本（后端提交接口写回 extra_info，随历史帧回放下发）；
    *  存在即表示该卡片已提交，前端须渲染为锁定态并用 selections 复原各段选中项 */
   submitted?: { selections?: Record<string, string> };
+  /** 重查部分城市/分段时，未受影响部分沿用的选择；不会把新卡片锁定为已提交。 */
+  initial_selections?: Record<string, string>;
 }
 
 /** SSE itinerary_plans 帧的 content 结构 */

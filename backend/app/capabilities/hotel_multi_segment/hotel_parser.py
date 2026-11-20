@@ -271,15 +271,26 @@ async def resolve_hotel_tool() -> Optional[BaseTool]:  # 找酒店工具
 def build_args(  # 拼酒店工具的查询参数
     tool: BaseTool, city: str, check_in_date: str, nights: int,  # 工具、城市、入住日期、晚数
     guest_count: int, price_level: str, max_options: int,  # 人数、档位、数量上限
+    *, price_min: float | None = None, price_max: float | None = None,
+    star_min: float | None = None, star_max: float | None = None,
+    required_tags: list[str] | None = None, criteria_label: str = "",
 ) -> dict:  # 返回参数字典
     """拼查酒店的参数（aigohotel searchHotels 的参数是嵌套的）
 
     searchHotels 必填 originQuery、place、placeType（填"城市"这类中文），
     入住日期、晚数、人数放在 checkInParam 里，星级筛选放在 filterOptions 里，条数放在 size 里
     """
-    stars = _STAR_RATINGS[_level_of(price_level)]  # 按档位取星级范围
-    return {  # 返回参数
-        "originQuery": f"{city} {price_level}酒店 {nights}晚 {guest_count}人",  # 自然语言的查询描述
+    stars = list(_STAR_RATINGS[_level_of(price_level)])  # 按档位取星级范围
+    if star_min is not None:
+        stars[0] = max(0.0, min(5.0, float(star_min)))
+    if star_max is not None:
+        stars[1] = max(0.0, min(5.0, float(star_max)))
+    if stars[0] > stars[1]:
+        stars = [stars[1], stars[0]]
+    args = {  # 返回参数
+        "originQuery": " ".join(v for v in (
+            city, f"{price_level}酒店", f"{nights}晚", f"{guest_count}人", criteria_label,
+        ) if v),  # 自然语言的查询描述
         "place": city, "placeType": "城市",  # 地点和地点类型
         "checkInParam": {  # 入住信息
             "checkInDate": check_in_date, "stayNights": nights, "adultCount": guest_count,  # 入住日期、晚数、人数
@@ -287,6 +298,17 @@ def build_args(  # 拼酒店工具的查询参数
         "filterOptions": {"starRatings": stars},  # 筛选星级
         "size": max_options,  # 最多几家
     }  # 参数写完了
+    # aigohotel searchHotels 原生支持最高价和硬标签；其他兼容工具不强塞未知字段，
+    # 但返回后仍会由服务端执行同样的确定性过滤。
+    if "searchhotels" in str(getattr(tool, "name", "")).lower():
+        tags: dict[str, Any] = {}
+        if price_max is not None:
+            tags["maxPricePerNight"] = float(price_max)
+        if required_tags:
+            tags["requiredTags"] = list(required_tags)
+        if tags:
+            args["hotelTags"] = tags
+    return args
 
 
 __all__ = [  # 对外公开的名字

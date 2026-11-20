@@ -11,6 +11,8 @@
 补天气、换成代码拼的行程）→ 最后再分小段发给前端。发出去的就是最终的样子，不用边发边改
 """
 
+import re
+
 from langchain_core.messages import HumanMessage  # 把用户这句话包成模型认的消息
 
 from app.core.events import make_event, ROLE_ASSISTANT  # make_event 造一帧；ROLE_ASSISTANT 是回复帧
@@ -79,7 +81,7 @@ async def _collect_reply(agent, input_data: dict, config: dict) -> str:  # 跑�
     # 指标偏高，判断"这条规则还有没有用"时会被误导
     for raw in reversed(replies):
         text = _scrub(raw).strip() if raw.strip() else ""  # 清理后还有字才算；空的直接当没有
-        if text:  # 找到了
+        if text and re.search(r"[\u4e00-\u9fffA-Za-z0-9]", text):  # 只有标点不算正式回答
             return text  # 从后往前第一段有字的，就是正式回答
     return ""  # 每段都是空的，这一轮模型没说话
 
@@ -225,14 +227,20 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
         if _days_changed:  # 天数改过了
             pre_snap = await agent.aget_state(config)  # 重新取快照
 
-        # 用户在交通步说"改坐飞机"之类的：先改好状态再让 Agent 跑，这样这一轮查的就是新方式
-        _switch_note = ""
-        if turn_step == _TRANSPORT_STEP:  # 只有交通步才看换交通方式
-            from app.services.transport_switch_service import apply_transport_switch  # 放函数里 import，避免循环导入
-            # 用户说"改坐飞机"就先改状态，这一轮才查航班
-            _switched = await apply_transport_switch(agent, config, pre_snap.values or {}, content)
-            if _switched:  # 真的换了
-                _switch_note = f"好的，已按您的要求把交通方式改为「{_switched}」。"  # 记一句话，稍后放到回复开头
+        # 不论本轮开始时在交通、住宿、行程还是预算步骤，都先解析“改航班/酒店便宜点”等重选条件。
+        # 条件、回退步骤、旧结果清理在一次状态更新中完成，避免 Agent 先回退后仍读取旧表单。
+        from app.services.replan_service import apply_replan_request
+        _replan = await apply_replan_request(agent, config, pre_snap.values or {}, content) \
+            if turn_step else None
+        _replan_note = _replan.note if _replan and _replan.wrote else ""
+        _switch_note = _replan_note if _replan and _replan.transport_mode else ""
+        _replan_req = None
+        _replan_accommodation_prefs = None
+        if _replan and _replan.wrote:
+            pre_snap = await agent.aget_state(config)
+            turn_step = _replan.target_step or turn_step
+            _replan_req = dict((pre_snap.values or {}).get("user_requirement") or {})
+            _replan_accommodation_prefs = (pre_snap.values or {}).get("accommodation_search_preferences")
 
         text = await _collect_reply(agent, input_data, config)  # 状态都改好了，这才让 Agent 跑，整轮跑完只取最后一段
 
@@ -246,6 +254,23 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
             # 后面好几处直接读 snap.values，给个空的，免得再报一个变量不存在的错
             from types import SimpleNamespace
             snap = SimpleNamespace(values={})  # 造一个空快照，后面的代码不用判空
+
+        # 模型仍可能按旧提示再次调用 go_back_to_*。回退本身没问题，但不能把本轮已经确定性写入的新条件清掉。
+        # 发卡片前核对一次，只修复条件字段，不回退模型已经合法推进的步骤。
+        _repair: dict = {}
+        if _replan and _replan.transport_mode and _replan_req:
+            current_req = dict((snap.values or {}).get("user_requirement") or {})
+            if current_req.get("transport_types") != _replan_req.get("transport_types"):
+                current_req["transport_types"] = list(_replan_req.get("transport_types") or [])
+                _repair["user_requirement"] = current_req
+        if (_replan and _replan.accommodation.requested
+                and (snap.values or {}).get("accommodation_search_preferences") != _replan_accommodation_prefs):
+            _repair["accommodation_search_preferences"] = _replan_accommodation_prefs
+        if _repair:
+            await agent.aupdate_state(config, _repair)
+            snap = await agent.aget_state(config)
+            state_step = (snap.values or {}).get("current_step")
+            app_logger.warning(f"🛡️ 已恢复被重复回退覆盖的重选条件：{list(_repair)}")
 
         # 这一轮的消息（最近一条用户消息之后的）
         tail: list = []
@@ -276,9 +301,11 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
         if state_step == _ACCOMMODATION_STEP:
             from app.capabilities.hotel_multi_segment.hotel_flow import (  # 放函数里 import：真身要到第 9 章才写
                 auto_select_hotels,  # 代码选定各站住宿
+                build_empty_text,
                 build_lead_text,  # 卡片上面那句话
                 emit_hotel_skill_ui,  # 把住宿卡片推给前端
                 hotel_card_mode,  # 要不要发住宿卡片
+                latest_hotel_payload,
             )  # 导入写完了
             _hv = snap.values or {}  # 取状态值
             if hotel_card_mode(_hv):  # 这一轮要处理住宿卡片
@@ -287,13 +314,14 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
                     if _hp:  # 选到了
                         text = ("已按您表单中的住宿档位为您选定各站住宿：\n"  # 把选好的写进回复
                                 + "\n".join(f"- {t}" for t in _hp))  # 每站一行
+                    else:
+                        text = build_empty_text(latest_hotel_payload(conversation_id))
                 else:  # 手动模式
                     _hold, _hst = await emit_hotel_skill_ui(stream, conversation_id, _hv)  # 查好候选并推卡片
                     if _hst == "pushed":  # 卡片推出去了
                         text = build_lead_text(_hold)  # 回复换成卡片上面那句话
                     elif _hst == "empty":  # 一个候选都没查到
-                        text = ("⚠️ 各站住宿实时候选暂时查询不到（酒店数据源未返回结果），"  # 照实告诉用户
-                                "请稍后在对话中重新查询。")  # 提示语接上一行
+                        text = build_empty_text(_hold)
             if _zero_note and _zero_note not in text:  # 有本地游玩的提示语，还没写进去
                 text = f"{_zero_note}\n\n{text}"  # 放到回复最前面
 
@@ -413,7 +441,8 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
         from app.tools.itinerary_tools import off_route_note
         # 交了行程才查有没有路线外的城市
         _route_note = off_route_note((snap.values or {}).get("messages")) if itinerary_ready else ""
-        for _note in (_route_note, _days_note, _dest.note):  # 三句由代码写的说明
+        # 交通重选说明已在交通分支加过；住宿重选或异常分支则在这里统一兜底，保证确定性条件对用户可见。
+        for _note in (_route_note, _days_note, _dest.note, _replan_note):
             if _note and _note not in text:  # 有这句话，还没写进回复
                 text = f"{_note}\n\n{text}" if text.strip() else _note  # 放到最前面；回复是空的就只留这句
 

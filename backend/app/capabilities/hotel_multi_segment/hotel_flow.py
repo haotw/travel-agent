@@ -8,6 +8,7 @@
 
 每座城哪天入住、哪天退房，和交通那边用的是同一套算法（trip_schedule），所以酒店日期和车票日期对得上
 """
+import json
 from typing import Any, Optional  # 类型提示
 
 from app.capabilities.base import SignatureCache, get_agent_and_state  # 公共基座：缓存、取状态
@@ -94,27 +95,64 @@ def _stay_windows(state: dict) -> list[tuple[str, str, str]]:  # 算每站哪天
 
 
 def _segments(state: dict) -> list[HotelSegmentInput]:  # 拼每站的查询参数
-    """拼查酒店要用的参数：一座城一段，人数和档位取表单里的，没填就用默认值"""
+    """拼查酒店参数；城市覆盖条件 > 本轮全局覆盖 > 原表单。"""
     req = state.get("user_requirement") or {}  # 取需求
     guest = max(1, int(req.get("adult_count") or 1) + int(req.get("children_count") or 0))  # 总人数，至少 1 人
-    level = _LEVEL_LABELS.get(  # 取档位
-        str((list(req.get("accommodation_types") or []) or [""])[0]), "经济型"  # 取表单第一个住宿类型，没填按经济型
-    )  # 取值写完了
-    return [  # 每站一个查询参数
-        HotelSegmentInput(  # 建一站
-            city=city, checkInDate=check_in, checkOutDate=check_out,  # 城市和日期
-            guestCount=guest, priceLevel=level,  # 人数和档位
-        )  # 这一站写完了
-        for city, check_in, check_out in _stay_windows(state)  # 每站的日期
-    ]  # 列表写完了
+    base_type = str((list(req.get("accommodation_types") or []) or ["economy_hotel"])[0])
+    prefs = state.get("accommodation_search_preferences") or {}
+    # 兼容修复前已经写进 checkpoint 的错误条件（例如车次 06:37-07:14 被解析成 7～37 元）。
+    # 新版只有经过明确用户重选解析的覆盖条件才带 source；旧的无来源覆盖不再参与酒店查询。
+    if prefs and prefs.get("source") != "explicit_user_replan":
+        prefs = {}
+    default = dict(prefs.get("default") or {})
+    city_prefs = prefs.get("cities") or {}
+    out: list[HotelSegmentInput] = []
+    for city, check_in, check_out in _stay_windows(state):
+        criteria = {**default, **dict(city_prefs.get(city) or {})}
+        kind = str(criteria.get("type") or base_type)
+        level = _LEVEL_LABELS.get(kind, "经济型")
+        direction = str(criteria.get("direction") or "default")
+        if direction not in {"cheaper", "better"}:
+            direction = "default"
+        labels = [level]
+        if criteria.get("price_min") is not None:
+            labels.append(f"≥{float(criteria['price_min']):g} 元/晚")
+        if criteria.get("price_max") is not None:
+            labels.append(f"≤{float(criteria['price_max']):g} 元/晚")
+        if criteria.get("star_min") is not None:
+            labels.append(f"{float(criteria['star_min']):g} 星及以上")
+        if criteria.get("star_max") is not None:
+            labels.append(f"≤{float(criteria['star_max']):g} 星")
+        tags = [str(v) for v in criteria.get("required_tags") or [] if str(v).strip()]
+        labels.extend(tags)
+        if direction == "cheaper":
+            labels.append("比原方案便宜")
+        elif direction == "better":
+            labels.append("品质升级")
+        out.append(HotelSegmentInput(
+            city=city, checkInDate=check_in, checkOutDate=check_out,
+            guestCount=guest, priceLevel=level,
+            priceMin=criteria.get("price_min"), priceMax=criteria.get("price_max"),
+            starMin=criteria.get("star_min"), starMax=criteria.get("star_max"),
+            sortPreference=direction,
+            excludedHotels=[str(v) for v in criteria.get("excluded_names") or []],
+            requiredTags=tags,
+            criteriaLabel="｜".join(labels),
+        ))
+    return out
 
 
 def _accom_types(state: dict) -> list[str]:  # 取表单勾的住宿类型
     """表单里勾的住宿档位（没勾就返回空列表）"""
     valid = {"star_hotel", "economy_hotel", "hostel", "youth_hostel"}  # 只认这四种
     # 表单勾的
-    return [t for t in ((state.get("user_requirement") or {}).get("accommodation_types") or [])
-            if t in valid]  # 不认识的丢掉
+    values = [t for t in ((state.get("user_requirement") or {}).get("accommodation_types") or []) if t in valid]
+    prefs = state.get("accommodation_search_preferences") or {}
+    if prefs and prefs.get("source") != "explicit_user_replan":
+        prefs = {}
+    overrides = [str((prefs.get("default") or {}).get("type") or "")]
+    overrides.extend(str((v or {}).get("type") or "") for v in (prefs.get("cities") or {}).values())
+    return list(dict.fromkeys([v for v in values + overrides if v in valid]))
 
 
 def hotel_card_mode(state: dict) -> bool:  # 要不要发住宿卡片
@@ -129,28 +167,95 @@ def hotel_card_mode(state: dict) -> bool:  # 要不要发住宿卡片
 _SIG_CACHE: SignatureCache[HotelMultiSegmentPayload] = SignatureCache("hotel")
 
 
-def _any_has_candidates(payload: HotelMultiSegmentPayload) -> bool:  # 判断查询结果值不值得缓存
-    """有没有可以给用户选的：只要有一座城有门店或品牌就算有（缓存、下发卡片都按它判断）
+def _any_has_candidates(payload: HotelMultiSegmentPayload) -> bool:  # 判断有没有内容可展示
+    """有没有可以给用户选的：只要有一座城有门店或品牌就算有
 
-    以前把它改成"每座城都有真实门店"，只想改缓存，但下发卡片也用它：一座城降级成品牌、
+    以前把它改成"每座城都有真实门店"，结果下发卡片也受影响：一座城降级成品牌、
     另一座城查到了门店，整张卡片都不发，用户看到"各站都查不到"。后来改回原样
     """
     return any(seg.hotel_list or seg.brand_list for seg in payload.segments)  # 有一座城有门店或品牌就算有
 
 
+def _cacheable_payload(payload: HotelMultiSegmentPayload) -> bool:
+    """数据源故障时品牌兜底可以展示，但不能缓存，下一轮仍要重新查询实时报价。"""
+    return _any_has_candidates(payload) and not any(
+        seg.queryStatus in {"query_failed", "unavailable"} for seg in payload.segments
+    )
+
+
 def _hotel_signature(segments: list[HotelSegmentInput]) -> str:  # 把每站的日期拼成缓存键
-    """缓存用的 key：住宿没有出发、到达，用"城市@入住日~离店日"拼起来"""
-    return "|".join(f"{s.city}@{s.checkInDate}~{s.checkOutDate}" for s in segments)  # 城市和日期拼起来
+    """全部影响候选的字段都进入签名，条件变化绝不能复用旧卡片。"""
+    return json.dumps(
+        [segment.model_dump(mode="json", exclude_none=False) for segment in segments],
+        ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    )
+
+
+def _preserved_selection_ids(state: dict, payload: HotelMultiSegmentPayload) -> dict[str, str]:
+    """分城重查时，把未修改城市原先选中的门店在新卡片中预选回来。"""
+    prefs = state.get("accommodation_search_preferences") or {}
+    affected = set((prefs.get("affected_cities") or [])) if prefs.get("source") == "explicit_user_replan" else set()
+    if not affected:
+        return {}
+    old_lines = [str(v) for v in ((state.get("replan_backup") or {}).get("selected_hotels") or [])]
+    selected: dict[str, str] = {}
+    for segment in payload.segments:
+        if segment.city in affected:
+            continue
+        line = next((item for item in old_lines if item.startswith(segment.city)), "")
+        if not line:
+            continue
+        hotel = next((item for item in segment.hotel_list if item.hotelName in line), None)
+        brand = next((item for item in segment.brand_list if item.brandName in line), None)
+        if hotel:
+            selected[segment.segment_id] = hotel.hotel_id
+        elif brand:
+            selected[segment.segment_id] = brand.brand_id
+    return selected
 
 
 async def _payload_for(  # 查数据，优先用缓存
-    conversation_id: str, segments: list[HotelSegmentInput]  # 会话 id 和各站参数
+    conversation_id: str, segments: list[HotelSegmentInput], state: Optional[dict] = None
 ) -> HotelMultiSegmentPayload:  # 返回卡片
     """同一会话同一批住宿只查一次；每座城都没查到就不缓存，下一轮再查"""
+    previous = _PAYLOAD_CACHE.get(conversation_id)
+
+    async def _build_versioned() -> HotelMultiSegmentPayload:
+        prefs = (state or {}).get("accommodation_search_preferences") or {}
+        affected = set((prefs.get("affected_cities") or [])) \
+            if prefs.get("source") == "explicit_user_replan" else set()
+        old_by_city = {item.city: item for item in (previous.segments if previous else [])}
+        # 分站修改只查目标城市；未修改城市复用上一版候选和版本。
+        query_segments = [item for item in segments if not affected or item.city in affected]
+        queried = await build_hotel_multi_segment_payload(query_segments, cache_key=None)
+        fresh_by_city = {item.city: item for item in queried.segments}
+        merged = []
+        for index, item in enumerate(segments, 1):
+            old = old_by_city.get(item.city)
+            if affected and item.city not in affected and old is not None:
+                merged.append(old)
+                continue
+            fresh = fresh_by_city.get(item.city)
+            if fresh is not None:
+                segment_id = f"h{index}"
+                hotels = [hotel.model_copy(update={"hotel_id": f"{segment_id}-{n}"})
+                          for n, hotel in enumerate(fresh.hotel_list, 1)]
+                brands = [brand.model_copy(update={"brand_id": f"{segment_id}-{n}"})
+                          for n, brand in enumerate(fresh.brand_list, 1)]
+                merged.append(fresh.model_copy(update={
+                    "segment_id": segment_id,
+                    "hotel_list": hotels,
+                    "brand_list": brands,
+                    "candidate_version": (old.candidate_version + 1) if old else 1,
+                }))
+        payload = HotelMultiSegmentPayload(segments=merged)
+        _PAYLOAD_CACHE.store(payload, conversation_id)
+        return payload
+
     return await cached_payload(  # 走公共的缓存流程
         _SIG_CACHE, _PAYLOAD_CACHE, conversation_id, _hotel_signature(segments),  # 两个缓存、会话 id、签名
         # 没命中就真的去查
-        lambda: build_hotel_multi_segment_payload(segments, cache_key=conversation_id), _any_has_candidates,
+        _build_versioned, _cacheable_payload,
     )  # 调用写完了
 
 
@@ -167,13 +272,14 @@ async def emit_hotel_skill_ui(  # 把住宿卡片推给前端
     segments = _segments(state)  # 拼各站参数
     if not segments:  # 没有要住的站
         return None, "skipped"  # 跳过
-    payload = await _payload_for(conversation_id, segments)  # 查数据，优先用缓存
+    payload = await _payload_for(conversation_id, segments, state)  # 查数据，优先用缓存
     if not _any_has_candidates(payload):  # 全部都没候选
         app_logger.warning("⚠️ 住宿步各站候选全为空，本次不下发选择卡片")  # 记一条
-        return None, "empty"  # 不推空卡片
+        return payload, "empty"  # 交回原因，执行器据此给出“无匹配/查询失败”的准确说明
     push_card(stream, HOTEL_MULTI_SEGMENT_SKILL, payload,  # 推卡片
               f"🏨 已下发多段住宿选择卡片：{len(payload.segments)} 站"  # 日志文字
-              f"（模式 {[f'{s.segment_id}={s.mode}' for s in payload.segments]}）")  # 每站是门店还是品牌
+              f"（模式 {[f'{s.segment_id}={s.mode}' for s in payload.segments]}）",
+              initial_selections=_preserved_selection_ids(state, payload))  # 每站是门店还是品牌
     return payload, "pushed"  # 告诉执行器推出去了
 
 
@@ -184,6 +290,8 @@ def build_lead_text(payload: Optional[HotelMultiSegmentPayload]) -> str:  # 卡�
     lines = []  # 每站一行
     for index, seg in enumerate(payload.segments, 1):  # 每一站
         note = "门店候选" if seg.mode == "hotel" else "品牌候选，该城市实时报价暂不可用"  # 门店候选还是品牌候选
+        if seg.criteriaLabel:
+            note = f"{note}；条件：{seg.criteriaLabel}"
         lines.append(  # 写一行
             # 第几站、哪天入住离店
             f"- 第 {index} 站 {seg.city}：{seg.checkInDate} 入住 · {seg.checkOutDate} 离店（{note}）"
@@ -194,6 +302,19 @@ def build_lead_text(payload: Optional[HotelMultiSegmentPayload]) -> str:  # 卡�
         + "\n请在下方卡片中**按城市逐站**选择（每站卡片顶部都标注了所在城市与入住日期），"  # 请用户逐站选择
           "全部选完后在预览页一次性提交。\n"  # 提示语接上一行
     )  # 返回写完了
+
+
+def build_empty_text(payload: Optional[HotelMultiSegmentPayload]) -> str:
+    """全部为空时区分无匹配与数据源失败，并保留恢复入口。"""
+    segments = list(payload.segments) if payload else []
+    if segments and all(item.queryStatus == "no_match" for item in segments):
+        details = "；".join(f"{item.city}：{item.queryMessage}" for item in segments)
+        return f"⚠️ 新条件下没有匹配的住宿（{details}）。您可以放宽条件，或回复「恢复原方案」。"
+    return "⚠️ 住宿数据源本次查询失败，原方案备份仍保留。您可以稍后重试，或回复「恢复原方案」。"
+
+
+def latest_hotel_payload(conversation_id: str) -> Optional[HotelMultiSegmentPayload]:
+    return _PAYLOAD_CACHE.get(conversation_id)
 
 
 def _next_step(state: dict) -> tuple[dict, str]:  # 住宿之后该去哪一步：餐饮和行程
@@ -215,7 +336,7 @@ async def auto_select_hotels(conversation_id: str, state: dict) -> list[str]:  #
     segments = _segments(state)  # 拼各站参数
     if not segments:  # 没有要住的站
         return []  # 返回空列表
-    payload = await _payload_for(conversation_id, segments)  # 查数据，优先用缓存
+    payload = await _payload_for(conversation_id, segments, state)  # 查数据，优先用缓存
     texts: list[str] = []  # 每站的文字
     prices: dict[str, float] = {}  # 每座城的价格
     for seg in payload.segments:  # 每一站
@@ -303,4 +424,6 @@ __all__ = [  # 对外公开的名字
     "auto_select_hotels",  # 代选
     "apply_hotel_selection",  # 处理提交
     "build_lead_text",  # 卡片上面那句话
+    "build_empty_text",
+    "latest_hotel_payload",
 ]  # 列表写完了

@@ -42,7 +42,8 @@ STEP_STATE_FIELDS = {
     "transport_planning": ["selected_transport", "selected_transport_legs", "leg_selections", "leg_prices",
                            "leg_search_preferences"],
     # 住宿步产生的字段
-    "accommodation_planning": ["selected_accommodation_types", "selected_hotels", "stay_prices"],
+    "accommodation_planning": ["selected_accommodation_types", "selected_hotels", "stay_prices",
+                               "accommodation_search_preferences"],
     "food_planning": ["selected_food_types"],  # 餐饮步产生的字段
     "itinerary_generation": ["itinerary", "itinerary_body"],  # 行程步产生的字段
     "budget_summarization": ["budget"],  # 预算步产生的字段
@@ -50,6 +51,15 @@ STEP_STATE_FIELDS = {
 
 # 这三个字段挂了"写 None 不算数"的合并规则（见 core/state.py），要写 CLEAR 才能真正清空
 _CLEAR_BY_MARK = {"itinerary", "itinerary_body", "budget"}
+
+
+def rollback_state_update(target_step: str) -> dict:
+    """生成回退状态；服务层复用它完成“写新条件 + 回退 + 清旧结果”的原子更新。"""
+    state_update: dict = {"current_step": target_step}
+    for step in ALL_STEPS[ALL_STEPS.index(target_step):]:
+        for field in STEP_STATE_FIELDS.get(step, []):
+            state_update[field] = CLEAR if field in _CLEAR_BY_MARK else None
+    return state_update
 
 
 def _go_back(runtime, target_step: str, reason: str) -> Command:  # 真正执行回退：回到哪一步，就清掉那一步及之后的数据
@@ -61,10 +71,7 @@ def _go_back(runtime, target_step: str, reason: str) -> Command:  # 真正执行
     current_step = (runtime.state or {}).get("current_step", "unknown")  # 现在在哪一步
     app_logger.info(f"执行回退: {current_step} -> {target_step}，原因：{reason}")  # 记一条，排查时能看到回退路径
 
-    state_update: dict = {"current_step": target_step}  # 先把步骤改回去
-    for step in ALL_STEPS[ALL_STEPS.index(target_step):]:  # 从目标步开始，后面每一步都要清
-        for field in STEP_STATE_FIELDS.get(step, []):  # 这一步产生的每个字段
-            state_update[field] = CLEAR if field in _CLEAR_BY_MARK else None  # 带合并规则的字段传 CLEAR，其余传 None
+    state_update = rollback_state_update(target_step)
 
     # 回到目的地步：需求里原来写的目的地（表单上的"上海、天津"）也作废，换成用户这句话里点名的城市，没点名就空着。
     # 以前只清了 selected_destination，目的地步的天气、天数下限、提示词都退回去读需求里的旧目的地：

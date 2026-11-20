@@ -254,16 +254,14 @@ async def submit_hotel_multi_segment(  # 提交住宿选择
     if not conv:  # 查不到
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="会话不存在")  # 一律回 404
 
-    async def event_generator():  # 生成器：提交和续跑的帧都从这里推出去
-        async with conversation_lock(req.conversation_id):   # 等这个会话正在跑的那一轮跑完，再改状态
-            result = await apply_hotel_selection(req.conversation_id, req.payload)  # 核对并写状态
-        if not result.ok:  # 提交不合法
-            # 提交的内容不对：在流里说一声（前端显示成一条回复，卡片还开着，用户可以重选）
-            yield _sse(make_event(ROLE_ERROR, result.msg))
-            yield _sse(make_event(ROLE_DONE, "finish", code=400))  # 推结束帧，状态码 400
-            return  # 到这就结束
-        # 把"已提交、选了什么"记到卡片所在的消息里，切走再回来卡片还是已提交的样子
+    async with conversation_lock(req.conversation_id):
+        result = await apply_hotel_selection(req.conversation_id, req.payload)
+        if not result.ok:
+            status_code = 409 if result.code == "STALE_CANDIDATE" else 400
+            return JSONResponse(status_code=status_code, content=result.model_dump(mode="json", by_alias=True))
         await mark_skill_ui_submitted(db, conv.id, HOTEL_MULTI_SEGMENT_SKILL, req.payload)
+
+    async def event_generator():  # 生成器：提交和续跑的帧都从这里推出去
         # 记一条
         app_logger.info(f"🏨 住宿卡片提交成功，SSE 续跑后续步骤：已确认 {len(result.texts)} 站")
         # 先在对话里把用户选的住宿列出来（门店或品牌，按站的顺序），再接着跑下一步

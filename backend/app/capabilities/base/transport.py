@@ -44,10 +44,14 @@ async def cached_payload(sig_cache, payload_cache, conversation_id: str, sig: st
     return payload  # 交回结果
 
 
-def push_card(stream: Any, skill_name: str, payload: Any, log_text: str) -> None:  # 把卡片推给前端
+def push_card(stream: Any, skill_name: str, payload: Any, log_text: str,
+              initial_selections: Optional[dict[str, str]] = None) -> None:  # 把卡片推给前端
     """往前端推一张卡片：前端按 skill_name 找到对应组件，把卡片画在聊天里"""
     # 推一帧 skill_ui，by_alias 让 from_ 输出成 from
-    stream.push(make_event(ROLE_SKILL_UI, {"skill_name": skill_name, "data": payload.model_dump(by_alias=True)}))
+    content = {"skill_name": skill_name, "data": payload.model_dump(by_alias=True)}
+    if initial_selections:
+        content["initial_selections"] = dict(initial_selections)
+    stream.push(make_event(ROLE_SKILL_UI, content))
     app_logger.info(log_text)  # 记一条
 
 

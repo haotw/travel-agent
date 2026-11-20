@@ -84,6 +84,23 @@ def _reid(segment_id: str, items: list[Any], field: str) -> list[Any]:  # 给候
             for index, item in enumerate(items, 1)]  # 从 1 开始数
 
 
+def _filter_and_sort(options: list[Any], segment: HotelSegmentInput) -> list[Any]:
+    """执行 MCP 未必支持的硬筛选，并按本轮相对偏好排序。"""
+    excluded = {name.strip() for name in segment.excludedHotels if name.strip()}
+    filtered = [option for option in options if (
+        (segment.priceMin is None or float(option.pricePerNight) >= float(segment.priceMin))
+        and (segment.priceMax is None or float(option.pricePerNight) <= float(segment.priceMax))
+        and (segment.starMin is None or float(option.starRating) >= float(segment.starMin))
+        and (segment.starMax is None or float(option.starRating) <= float(segment.starMax))
+        and option.hotelName.strip() not in excluded
+    )]
+    if segment.sortPreference == "cheaper":
+        return sorted(filtered, key=lambda item: (float(item.pricePerNight), -float(item.starRating)))
+    if segment.sortPreference == "better":
+        return sorted(filtered, key=lambda item: (-float(item.starRating), float(item.pricePerNight)))
+    return sorted(filtered, key=lambda item: hotel_rank(item.pricePerNight, item.starRating))
+
+
 async def _query_one_segment(  # 查一站，失败就降级成品牌候选
     tool: Optional[BaseTool], segment_id: str, segment: HotelSegmentInput, limit: int  # 查询工具、段号、这站的参数、数量上限
 ) -> HotelMultiSegmentItem:  # 返回这一站的卡片数据
@@ -93,28 +110,46 @@ async def _query_one_segment(  # 查一站，失败就降级成品牌候选
     """
     nights = stay_nights(segment.checkInDate, segment.checkOutDate)  # 算住几晚
     options: list[Any] = []  # 候选，默认没有
+    query_status = "unavailable" if tool is None else "no_match"
+    query_message = "酒店数据源当前不可用" if tool is None else ""
     if tool is not None:  # 有工具才查
         args = build_args(  # 拼查询参数
             tool, segment.city, segment.checkInDate, nights,  # 城市、入住日期、晚数
             segment.guestCount, segment.priceLevel, limit,  # 人数、档位、数量上限
+            price_min=segment.priceMin, price_max=segment.priceMax,
+            star_min=segment.starMin, star_max=segment.starMax,
+            required_tags=segment.requiredTags, criteria_label=segment.criteriaLabel,
         )  # 参数写完了
         try:  # 可能失败
             raw = await tool.ainvoke(args)  # 调酒店工具
-            options = hotels_from_raw(raw, nights, limit)  # 解析成候选
+            options = _filter_and_sort(hotels_from_raw(raw, nights, limit), segment)[:limit]
+            query_status = "ok" if options else "no_match"
+            if not options:
+                query_message = f"没有找到满足“{segment.criteriaLabel or segment.priceLevel}”的住宿"
         except Exception as exc:                  # 这一段的服务抖了、超时了、额度用完了：只有这一段改成给品牌，别的段照常
             # 记一条，这一站走品牌候选
             app_logger.warning(f"⚠️ hotel_multi_segment {segment_id}（{segment.city}）查询失败，本段降级品牌模式：{exc}")
+            query_status = "query_failed"
+            query_message = "酒店数据源查询失败，请稍后重试"
     base = {  # 几种形态共用的字段
         "segment_id": segment_id, "city": segment.city, "checkInDate": segment.checkInDate,  # 段号、城市、入住日期
         "checkOutDate": segment.checkOutDate, "guestCount": segment.guestCount,  # 退房日期和人数
         "priceLevel": segment.priceLevel,  # 档位
+        "criteriaLabel": segment.criteriaLabel,
+        "queryStatus": query_status,
+        "queryMessage": query_message,
     }  # 字典写完了
     if options:                                   # 情况 A：查到了真实门店 → mode="hotel"
         return HotelMultiSegmentItem(  # 有门店候选
             # 门店模式，品牌列表是空的
             **base, mode="hotel", hotel_list=_reid(segment_id, options, "hotel_id"), brand_list=[],
         )  # 返回写完了
-    # 情况 B：查不到实时报价 → mode="brand"（按档位给几个常见连锁品牌，不编门店和价格）
+    # 有明确硬条件时，查不到匹配项就返回空段；不能拿未验证价格/星级/标签的品牌冒充满足条件。
+    strict = any((segment.priceMin is not None, segment.priceMax is not None, segment.starMin is not None,
+                  segment.starMax is not None, segment.excludedHotels, segment.requiredTags))
+    if strict:
+        return HotelMultiSegmentItem(**base, mode="hotel", hotel_list=[], brand_list=[])
+    # 情况 B：默认查询拿不到报价 → mode="brand"（按档位给常见连锁品牌，不编门店和价格）
     return HotelMultiSegmentItem(
         **base, mode="brand", hotel_list=[],  # 品牌模式，门店列表是空的
         brand_list=_reid(segment_id, brand_fallback(segment.priceLevel), "brand_id"),  # 给品牌候选，不猜价格
@@ -206,6 +241,11 @@ def validate_hotel_multi_submission(  # 提交时核对：门店和品牌两种�
         )  # 导入写完了
     for item in items:                            # 每一段都核对：提交的模式和候选编号要对得上
         segment = by_id[item.segment_id]  # 取这一站的卡片数据
+        if item.candidate_version != segment.candidate_version:
+            return HotelMultiSegmentSubmitResult(
+                ok=False, code="STALE_CANDIDATE",
+                msg=f"{item.segment_id} 段候选已更新，请使用最新住宿卡片重新选择",
+            )
         # 提交的模式（门店 / 品牌）要和发给前端的一样
         if item.mode != segment.mode:
             return HotelMultiSegmentSubmitResult(  # 建 HotelMultiSegmentSubmitResult 对象返回
