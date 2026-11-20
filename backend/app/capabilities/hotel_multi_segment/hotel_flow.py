@@ -344,9 +344,9 @@ async def auto_select_hotels(conversation_id: str, state: dict) -> list[str]:  #
     for seg in payload.segments:  # 每一站
         head = f"{seg.city}（{seg.checkInDate} 至 {seg.checkOutDate}）"  # 开头：城市和日期
         if seg.hotel_list:  # 有门店候选
-            # 挑法和快速通道一样：评分 4.5 以上里挑最便宜的，没有就挑评分最高的，价格低得离谱的不要。
-            # 全都低得离谱就不硬选，这一轮不往下走
-            hotel = pick_best_hotel(list(seg.hotel_list))
+            # 挑法和快速通道一样：按经济/舒适/高端的分档归一化权重排序；价格低得离谱的不要。
+            # 全都低得离谱就不硬选，这一轮不往下走。
+            hotel = pick_best_hotel(list(seg.hotel_list), seg.priceLevel)
             if hotel is None:  # 都不合适
                 break  # 这一轮不推进
             texts.append(  # 写一行

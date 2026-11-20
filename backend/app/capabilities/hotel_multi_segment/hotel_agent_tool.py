@@ -9,6 +9,7 @@
   6. 提交时只核对：段在不在、模式对不对、编号是不是候选里的、每段都选了没有。不检查日期
 """
 import asyncio  # asyncio：每座城一起查
+import json  # json：读取酒店 MCP 的 nextPageToken
 from typing import Any, Optional  # 类型提示
 
 from langchain_core.tools import BaseTool  # 工具基类
@@ -32,6 +33,7 @@ from app.capabilities.hotel_multi_segment.hotel_skill_schema import (  # 住宿�
     HotelSegmentInput,  # 一站的查询参数
     HotelSubmitSelection,  # 一站的选择
 )  # 导入写完了
+from app.tools.mcp_parsers import mcp_text  # 把 MCP content 统一成 JSON 文本
 from app.utils.logger import app_logger  # 全项目共用的日志对象
 
 # 最近一次发给前端的候选：提交时就拿它来核对（前端显示的就是这一份）
@@ -48,29 +50,76 @@ def get_cached_payload(cache_key: Optional[str] = None) -> Optional[HotelMultiSe
 # 价格低于这个数就当不真实：接口偶尔会返回"14元/晚"这种价格
 _MIN_HOTEL_PRICE = 25.0
 
+# 价格和星级会在当前住宿段（同一城市、同一入住/离店日期）内部归一化，不能跨城市比较。
+_TIER_WEIGHTS: dict[str, tuple[float, float]] = {
+    "经济型": (0.8, 0.2),
+    "舒适型": (0.5, 0.5),
+    "高端豪华": (0.2, 0.8),
+    "星级酒店": (0.2, 0.8),  # 兼容旧 checkpoint
+}
+_MAX_FALLBACK_PAGES = 3
+_FALLBACK_ENOUGH = 5
+
 
 def hotel_rank(price: float, score: float) -> tuple:  # 酒店排序：越小越靠前
-    """给门店排序用的分数（越小越好，配合 min 挑一家）
+    """不限/民宿等无分档权重场景的兼容排序（越小越好）。
 
     价格低得离谱的排最后；评分 4.5 以上的按价格从低到高；评分不到 4.5 的按评分从高到低，同分挑便宜的。
-    状态机的自动代选（hotel_flow.auto_select_hotels）和快速通道（express._pick_hotel）都用这个函数，
-    同一批候选两边挑出来的是同一家
+    经济、舒适和高端默认排序走 _tier_sorted；显式“便宜点/品质升级”走 _filter_and_sort 的优先分支。
     """
     if float(price) < _MIN_HOTEL_PRICE:  # 价格低得离谱，排最后
-        return (2, float("inf"), 0.0)  # 第一项最大
+        return (2, 1, float("inf"), float(price))  # 第一项最大
+    if float(score) <= 0:  # 0 星是数据缺失，不当成真实低星参与数值比较
+        return (1, 1, 0.0, float(price))
     if float(score) >= 4.5:  # 评分够高
-        return (0, float(price), 0.0)  # 高分里选便宜的
-    return (1, -float(score), float(price))  # 其余按评分从高到低，再看价格
+        return (0, 0, float(price), 0.0)  # 高分里选便宜的
+    return (1, 0, -float(score), float(price))  # 其余按评分从高到低，再看价格
 
 
-def pick_best_hotel(options: list[Any]) -> Optional[Any]:  # 代码代选一家酒店
+def _normalized_cost(value: float, low: float, high: float, *, higher_is_better: bool = False) -> float:
+    """把同一住宿段里的一个指标压到 0～1；没有跨度时该指标不区分候选。"""
+    if high <= low:
+        return 0.0
+    value = min(high, max(low, value))
+    return (high - value) / (high - low) if higher_is_better else (value - low) / (high - low)
+
+
+def _tier_sorted(options: list[Any], price_level: str) -> list[Any]:
+    """按档位对单个住宿段归一化排序；0 星是未知值，不当作最低星级参与计算。"""
+    weights = _TIER_WEIGHTS.get(str(price_level or ""))
+    if not weights:
+        return sorted(options, key=lambda item: hotel_rank(item.pricePerNight, item.starRating))
+    valid_prices = [float(item.pricePerNight) for item in options if float(item.pricePerNight) >= _MIN_HOTEL_PRICE]
+    known_stars = [float(item.starRating) for item in options if float(item.starRating) > 0]
+    if not valid_prices:
+        return list(options)
+    price_low, price_high = min(valid_prices), max(valid_prices)
+    star_low = min(known_stars) if known_stars else 0.0
+    star_high = max(known_stars) if known_stars else 0.0
+    price_weight, star_weight = weights
+
+    def key(item: Any) -> tuple:
+        price, star = float(item.pricePerNight), float(item.starRating)
+        if price < _MIN_HOTEL_PRICE:
+            return (2, 1, float("inf"), price)
+        unknown = star <= 0
+        price_cost = _normalized_cost(price, price_low, price_high)
+        # 未知星级不伪装成 0 星参与加权；候选排序时单独放在已知星级之后。
+        star_cost = 0.0 if unknown else _normalized_cost(star, star_low, star_high, higher_is_better=True)
+        total = price_weight * price_cost + star_weight * star_cost
+        return (0, int(unknown), total, price)
+
+    return sorted(options, key=key)
+
+
+def pick_best_hotel(options: list[Any], price_level: str = "不限") -> Optional[Any]:  # 代码代选一家酒店
     """从门店里挑一家；全都是低得离谱的价格就返回 None（不硬挑，交给调用方老实说明）
 
     "低得离谱"的标准和 hotel_rank 用的是同一个数（_MIN_HOTEL_PRICE）
     """
     if not options:  # 没有候选
         return None  # 返回 None
-    best = min(options, key=lambda o: hotel_rank(o.pricePerNight, o.starRating))  # 取排序最靠前的
+    best = _tier_sorted(options, price_level)[0]  # 取当前档位排序最靠前的
     return None if float(best.pricePerNight) < _MIN_HOTEL_PRICE else best  # 最好的价格都不合理就不选
 
 
@@ -95,10 +144,66 @@ def _filter_and_sort(options: list[Any], segment: HotelSegmentInput) -> list[Any
         and option.hotelName.strip() not in excluded
     )]
     if segment.sortPreference == "cheaper":
-        return sorted(filtered, key=lambda item: (float(item.pricePerNight), -float(item.starRating)))
+        return sorted(filtered, key=lambda item: (
+            float(item.pricePerNight), float(item.starRating) <= 0, -float(item.starRating),
+        ))
     if segment.sortPreference == "better":
-        return sorted(filtered, key=lambda item: (-float(item.starRating), float(item.pricePerNight)))
-    return sorted(filtered, key=lambda item: hotel_rank(item.pricePerNight, item.starRating))
+        return sorted(filtered, key=lambda item: (
+            float(item.starRating) <= 0, -float(item.starRating), float(item.pricePerNight),
+        ))
+    return _tier_sorted(filtered, segment.priceLevel)
+
+
+def _next_page_token(raw: Any) -> str:
+    """从 searchHotels 原始响应中取分页游标；格式不符时视为没有下一页。"""
+    try:
+        value = json.loads(mcp_text(raw)).get("nextPageToken")
+        return str(value or "").strip()
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return ""
+
+
+def _deduplicate_hotels(options: list[Any]) -> list[Any]:
+    """分页结果按门店、地址和每晚价去重，保留第一次出现的记录。"""
+    seen: set[tuple[str, str, float]] = set()
+    out: list[Any] = []
+    for item in options:
+        key = (item.hotelName.strip(), item.address.strip(), float(item.pricePerNight))
+        if key not in seen:
+            seen.add(key)
+            out.append(item)
+    return out
+
+
+async def _wide_price_fallback(
+    tool: BaseTool, segment: HotelSegmentInput, nights: int, limit: int,
+) -> list[Any]:
+    """最高价查询空结果时宽查最多三页，再由本地硬条件严筛；不会放宽用户条件。"""
+    args = build_args(
+        tool, segment.city, segment.checkInDate, nights, segment.guestCount,
+        segment.priceLevel, limit, price_min=None, price_max=None,
+        star_min=segment.starMin, star_max=segment.starMax,
+        required_tags=segment.requiredTags, criteria_label="",
+    )
+    collected: list[Any] = []
+    token = ""
+    for page in range(1, _MAX_FALLBACK_PAGES + 1):
+        page_args = dict(args)
+        if token:
+            page_args["nextPageToken"] = token
+        raw = await tool.ainvoke(page_args)
+        parsed = hotels_from_raw(raw, nights, 100)
+        collected = _deduplicate_hotels(collected + parsed)
+        filtered = _filter_and_sort(collected, segment)
+        token = _next_page_token(raw)
+        app_logger.info(
+            f"🏨 酒店宽查严筛：{segment.city} 第{page}页，"
+            f"本页解析={len(parsed)}，累计={len(collected)}，过滤后={len(filtered)}，下一页={bool(token)}"
+        )
+        # 有分页时至少查到第 2 页；已有足够候选或没有下一页就停止，最多查 3 页。
+        if not token or (page >= 2 and len(filtered) >= min(limit, _FALLBACK_ENOUGH)):
+            return filtered[:limit]
+    return _filter_and_sort(collected, segment)[:limit]
 
 
 async def _query_one_segment(  # 查一站，失败就降级成品牌候选
@@ -122,7 +227,16 @@ async def _query_one_segment(  # 查一站，失败就降级成品牌候选
         )  # 参数写完了
         try:  # 可能失败
             raw = await tool.ainvoke(args)  # 调酒店工具
-            options = _filter_and_sort(hotels_from_raw(raw, nights, limit), segment)[:limit]
+            parsed = hotels_from_raw(raw, nights, limit)
+            options = _filter_and_sort(parsed, segment)[:limit]
+            app_logger.info(
+                f"🏨 酒店查询：{segment.city} 价上限={segment.priceMax}，"
+                f"解析={len(parsed)}，过滤后={len(options)}"
+            )
+            # 部分 MCP 价格过滤会漏掉后续页低价门店。只在带最高价且结果为空时宽查，
+            # 最终仍由 _filter_and_sort 执行用户价格硬条件，不会展示超预算候选。
+            if not options and segment.priceMax is not None:
+                options = await _wide_price_fallback(tool, segment, nights, limit)
             query_status = "ok" if options else "no_match"
             if not options:
                 query_message = f"没有找到满足“{segment.criteriaLabel or segment.priceLevel}”的住宿"

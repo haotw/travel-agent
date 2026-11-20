@@ -65,6 +65,13 @@ _PRICE_MAX_CONTEXT_AFTER_RE = re.compile(
 _PRICE_MAX_UNIT_AFTER_RE = re.compile(
     r"(\d+(?:\.\d+)?)\s*元\s*(?:每晚|一晚|/晚|每夜|/夜)\s*(?:以内|以下|封顶)"
 )
+_PRICE_MAX_SYMBOL_RE = re.compile(
+    r"(?:<=|≤|<)\s*(\d+(?:\.\d+)?)\s*(?:元)?(?:\s*(?:每晚|一晚|/晚|每夜|/夜))?"
+)
+_PRICE_MAX_BARE_RE = re.compile(
+    r"(?:不要超过|不要高于|不超过|不高于|最多|上限)\s*(\d+(?:\.\d+)?)\s*(?:元)?"
+    r"(?:\s*(?:每晚|一晚|/晚|每夜|/夜))?"
+)
 _PRICE_MIN_BEFORE_RE = re.compile(
     rf"{_LODGING_PRICE_PREFIX}[^，,。；;]{{0,8}}?(?:至少|不低于)\s*(\d+(?:\.\d+)?)\s*(?:元)?"
 )
@@ -128,7 +135,8 @@ def _price_bounds(text: str) -> tuple[Optional[float], Optional[float]]:
         first, second = float(ranged.group(1)), float(ranged.group(2))
         return min(first, second), max(first, second)
     maximum = (_PRICE_MAX_BEFORE_RE.search(text) or _PRICE_MAX_CONTEXT_AFTER_RE.search(text)
-               or _PRICE_MAX_UNIT_AFTER_RE.search(text))
+               or _PRICE_MAX_UNIT_AFTER_RE.search(text) or _PRICE_MAX_SYMBOL_RE.search(text)
+               or _PRICE_MAX_BARE_RE.search(text))
     minimum = (_PRICE_MIN_BEFORE_RE.search(text) or _PRICE_MIN_CONTEXT_AFTER_RE.search(text)
                or _PRICE_MIN_UNIT_AFTER_RE.search(text))
     return (
@@ -227,6 +235,24 @@ def _accommodation_update(state: dict, intent: AccommodationIntent) -> tuple[dic
     default = dict(existing.get("default") or {})
     cities = {str(k): dict(v or {}) for k, v in (existing.get("cities") or {}).items()}
     current_type = str((req.get("accommodation_types") or ["any_hotel"])[0])
+
+    # 新的明确房价要求替代旧价格条件，而不是与旧的城市级上限继续叠加。
+    # 城市覆盖项用 None 显式盖住旧的全局条件，_segments 合并后会把 None 当作“无该边界”。
+    if intent.price_min is not None or intent.price_max is not None:
+        targets_for_reset = list(intent.target_cities)
+        if targets_for_reset:
+            for city in targets_for_reset:
+                old = dict(cities.get(city) or {})
+                old.update({"price_min": None, "price_max": None, "direction": "default"})
+                cities[city] = old
+        else:
+            for key in ("price_min", "price_max", "direction"):
+                default.pop(key, None)
+            for city, old_value in list(cities.items()):
+                old = dict(old_value or {})
+                for key in ("price_min", "price_max", "direction"):
+                    old.pop(key, None)
+                cities[city] = old
 
     requested_type = intent.accommodation_type
     if not requested_type and intent.direction == "cheaper" and current_type == "star_hotel":

@@ -454,22 +454,23 @@ def _pick_flight(text: str, price_text: str = "", role: str = "out", seed: int =
                 lambda r: flight_score(duration_to_minutes(_duration(r["dep"], r["arr"])), r["price"]), role, seed)
 
 
-def _pick_hotel(text: str) -> dict | None:
-    """从酒店结果里挑一家，挑法和状态机代选一样（hotel_agent_tool.hotel_rank）
+def _pick_hotel(text: str, price_level: str = "不限") -> dict | None:
+    """从酒店结果里挑一家，挑法和状态机代选一样（按住宿档位归一化排序）
 
     解析用 mcp_parsers.parse_hotel_rows（和住宿卡片同一份）。以前这里自己从"约1,414CNY/晚"里往前抠数字，
     价格过千时逗号一挡只抠到 414，五星酒店被当成几百块一晚，挑"最便宜"和算预算都错
     """
-    from app.capabilities.hotel_multi_segment.hotel_agent_tool import _MIN_HOTEL_PRICE, hotel_rank
+    from app.capabilities.hotel_multi_segment.hotel_agent_tool import _MIN_HOTEL_PRICE, pick_best_hotel
     from app.capabilities.hotel_multi_segment.hotel_parser import hotels_from_raw
     # 和住宿卡片同一个入口（先按样本格式，取不到走兼容解析）。这里不知道住几晚，按 1 晚传：
     # 只有兼容解析碰到"只给总价、不给每晚价"的返回时，每晚价会按总价算偏高
-    hotels = [{"name": h.hotelName, "price": h.pricePerNight, "score": h.starRating, "address": h.address}
-              for h in hotels_from_raw(text, 1, 100) if h.pricePerNight]
-    valid = [h for h in hotels if h["price"] >= _MIN_HOTEL_PRICE]  # 接口偶尔会返回"14元/晚"这种不真实的价格
+    hotels = [h for h in hotels_from_raw(text, 1, 100) if h.pricePerNight >= _MIN_HOTEL_PRICE]
+    valid = list(hotels)  # 接口偶尔会返回"14元/晚"这种不真实的价格
     if not valid:
         return None
-    return min(valid, key=lambda h: hotel_rank(h["price"], h["score"]))
+    picked = pick_best_hotel(valid, price_level)
+    return ({"name": picked.hotelName, "price": picked.pricePerNight,
+             "score": picked.starRating, "address": picked.address} if picked else None)
 
 def _pick_weather(text: str, date: str) -> str:
     """从高德天气预报里挑出发那天的，没有就用第一条"""
@@ -537,8 +538,10 @@ def _select_choices(req: ExpressRequirement, ctx: dict) -> dict:
 
     hotels = []
     hotel_results = []       # 每座城的酒店结果，没查到的用连锁品牌代替
+    hotel_type = (req.accommodation_types or ["any_hotel"])[0]
+    price_level = _ACCOMMODATION_LABELS.get(hotel_type, "不限档位").replace("不限档位", "不限")
     for i, city in enumerate(cities):
-        h = _pick_hotel(ctx.get(f"hotel_{i}", ""))
+        h = _pick_hotel(ctx.get(f"hotel_{i}", ""), price_level)
         if h:
             buildings = dict(h)
             buildings["city"] = city
