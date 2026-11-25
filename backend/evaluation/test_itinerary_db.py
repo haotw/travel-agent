@@ -22,31 +22,40 @@ from app.services.quality_check_service import build_itinerary_metrics  # 和在
 THRESHOLD = 0.5
 MAX_PLANS = 3  # 最多评几份
 
-# 参数化在收集期执行 DB 查询；无数据则整组跳过
-_CASES = fetch_itinerary_cases(limit=MAX_PLANS)  # 收集期就查库：库没起的话这一行直接报错，整个文件收集失败，不是跳过
+def test_online_itinerary_quality() -> None:  # 线上行程评测
+    """线上质检：每份真实落库行程三维度必须全部达标
 
+    查库放在测试函数里、而不是模块导入时：
+    - 以前 `_CASES = fetch_itinerary_cases(...)` 在 pytest 收集期执行，数据库没起就直接
+      让整个文件收集失败（ERROR，红色），CI 上没有数据库时评测根本跑不起来；
+    - 现在数据库不可用、或者库里没有落库行程，都是 skip（黄色跳过），
+      不阻塞其它评测，也不会被误判成「代码改坏了」。
+    """
+    try:  # 数据库可能没起
+        cases = fetch_itinerary_cases(limit=MAX_PLANS)  # 运行期才查库
+    except Exception as exc:  # 连不上数据库
+        pytest.skip(f"数据库不可用，跳过线上质检：{type(exc).__name__}: {exc}")
+    if not cases:  # 库是空的
+        pytest.skip("ItineraryPlans 表中无落库行程，跳过线上质检")
 
-@pytest.mark.skipif(not _CASES, reason="ItineraryPlans 表中无落库行程，跳过线上质检")  # 库里没数据就跳过
-@pytest.mark.parametrize("case", _CASES, ids=[c["note"] for c in _CASES])  # 每份跑一遍，名字用备注
-def test_online_itinerary_quality(case: dict):  # 线上行程评测
-    """线上质检：每份真实落库行程三维度必须全部达标"""
     from deepeval.test_case import LLMTestCase  # 放函数里 import
 
-    test_case = LLMTestCase(  # 建评测用例
-        input=case["input"],  # 需求
-        actual_output=case["actual_output"],  # 实际输出
-    )  # 用例写完了
+    for case in cases:  # 一条一条评
+        test_case = LLMTestCase(  # 建评测用例
+            input=case["input"],  # 需求
+            actual_output=case["actual_output"],  # 实际输出
+        )  # 用例写完了
 
-    scores = {}  # 每项分数
-    reasons = []  # 不及格的理由
-    # 本入口的源料来自 plan_to_text（结构化清单，无预算字段），
-    # 故 require_budget=False——否则"完整性"维度会因恒缺预算而系统性扣分、误报质量不达标
-    for metric in build_itinerary_metrics(threshold=THRESHOLD, require_budget=False):
-        metric.measure(test_case)  # 让裁判打分
-        scores[metric.name] = metric.score  # 记分数
-        if metric.score < THRESHOLD:  # 不及格
-            reasons.append(f"{metric.name}: {metric.reason}")  # 记下理由
+        scores = {}  # 每项分数
+        reasons = []  # 不及格的理由
+        # 本入口的源料来自 plan_to_text（结构化清单，无预算字段），
+        # 故 require_budget=False——否则"完整性"维度会因恒缺预算而系统性扣分、误报质量不达标
+        for metric in build_itinerary_metrics(threshold=THRESHOLD, require_budget=False):
+            metric.measure(test_case)  # 让裁判打分
+            scores[metric.name] = metric.score  # 记分数
+            if metric.score < THRESHOLD:  # 不及格
+                reasons.append(f"{metric.name}: {metric.reason}")  # 记下理由
 
-    # 线上产出全部按正样本断言：任一维度不达标即质检失败
-    low = {k: v for k, v in scores.items() if v < THRESHOLD}
-    assert not low, f"落库行程未达质检标准 {low}\n{chr(10).join(reasons)}"  # 有不及格的维度就算失败
+        # 线上产出全部按正样本断言：任一维度不达标即质检失败
+        low = {k: v for k, v in scores.items() if v < THRESHOLD}
+        assert not low, f"{case['note']} 未达质检标准 {low}\n{chr(10).join(reasons)}"
