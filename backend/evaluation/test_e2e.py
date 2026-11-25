@@ -1,9 +1,9 @@
 """端到端生成评测：真模型 + 假 MCP，跑完整行程生成，硬规则 + LLM 裁判双打分
 
 跑法（在 backend 目录）：
-    python -m pytest evaluation/test_e2e.py -q                 # 全部 5 条，约 10~20 分钟
+    python -m pytest evaluation/test_e2e.py -q                 # 全部 10 条，约 35~40 分钟
+    E2E_SET=smoke python -m pytest evaluation/test_e2e.py -q   # 只跑 3 条 smoke，约 10 分钟
     E2E_LIMIT=1 python -m pytest evaluation/test_e2e.py -q     # 只跑第一条，先验证环境
-    E2E_LIMIT=2 python -m pytest evaluation/test_e2e.py -q     # 只跑前两条
 
 分数怎么来
 ----------
@@ -30,11 +30,13 @@ RESULTS: list[dict] = []  # 每条用例跑完的记录，sessionfinish 时统�
 
 
 def selected_cases() -> list[dict]:
-    """E2E_LIMIT 可只跑前 N 条，方便先验证环境和成本"""
+    """E2E_SET=smoke 只跑 3 条 smoke；E2E_LIMIT=N 再截前 N 条，方便先验证环境"""
+    kind = os.environ.get("E2E_SET", "full")
+    cases = [c for c in E2E_CASES if kind == "full" or c.get("set") == "smoke"]
     limit = os.environ.get("E2E_LIMIT")
     if limit:
-        return E2E_CASES[: int(limit)]
-    return E2E_CASES
+        cases = cases[: int(limit)]
+    return cases
 
 
 def _budget_sum(budget: dict) -> tuple[float, float]:
