@@ -160,6 +160,14 @@ _PENDING_TTL = 2  # 最多等用户补 2 轮
 _PENDING_MAX = 1000
 
 
+def has_pending_ticket_query(conversation_id: str) -> bool:
+    """这个会话有没有在等用户补出发地/日期（上一轮追问过）
+
+    分流时用它：用户下一句只回"杭州"，光看这句话是闲聊，其实是在回答直查的追问。
+    """
+    return bool(_PENDING_QUERY.get(conversation_id or ""))
+
+
 def _cities_in(text: str) -> list[str]:  # 找出这句话提到的城市，按出现顺序
     """按在原文里出现的顺序，取出文字里提到的城市名"""
     try:  # 城市表可能导入失败

@@ -14,9 +14,10 @@ from app.core.events import (  # 从 app.core.events 导入下面这些
 )  # 导入写完了
 from app.core.event_stream import EventStream  # 事件流
 from app.core.intent import detect_intent  # 词表意图：判断勾没勾自动确认
-from app.agents.routers.chat_router import chat_route, RouterResult  # 从 app.agents.routers.chat_router 拿
 from app.services.chat_stream_executor import execute_turn  # execute_turn：跑一轮：规划类的消息交给 Agent
-from app.services.direct_query import try_direct_ticket_query  # try_direct_ticket_query：像是单独问一趟车、一班飞机的
+from app.services.direct_query import has_pending_ticket_query, try_direct_ticket_query  # 直查通道；has_pending 判断上一轮是否还在追问
+from app.services.turn_plan import TurnPlan, plan_turn  # 分流：这一轮走哪条通道（纯函数，可单测）
+from app.services.weather_reply import try_weather_query  # 天气：代码查高德后直出，不让模型写数字
 from app.services.itinerary_plan_service import generate_plan, latest_plan_id  # generate_plan：把行程整理成清单存进数据库
 from app.services.chat_compress_service import compress_content, COMPRESS_THRESHOLD  # compress_content：压缩长文为摘要
 from app.services.conversation_service import get_owned_conversation  # 查会话并核对归属
@@ -27,15 +28,21 @@ def _hit_auto_confirm(content: str) -> bool:  # 定义函数 _hit_auto_confirm�
     return detect_intent(content).auto_confirm  # 把 detect_intent 的结果里的 auto_confirm 交回给调用方
 
 
-def _router_from_form(form: dict) -> RouterResult:  # 定义函数 _router_from_form：收 form，返回 RouterResult
-    """前端提交了规划表单：一定是规划，不用再让模型判断意图（省一次模型调用）
+async def _load_router_state(conversation_id: str) -> dict | None:  # 给路由读一份会话状态
+    """读这个会话现在的 checkpoint 状态，给路由当上下文（读不到就返回 None）
 
-    状态条不在这里预告未来步骤。真实执行状态由 execute_turn 在读取 current_step 后逐步发送，
-    否则目的地尚未确认时就会先后显示交通、酒店，前端最后只剩下并未执行的“酒店住宿”。
+    路由以前只看最近四条文本，不知道用户已经走到哪一步、选了什么。
+    现在把 current_step、需求、已确认项一起给它，判断"这句话是不是在回答流程里的问题"才准。
     """
-    # 建 RouterResult 对象返回
-    return RouterResult(is_itinerary_planning=True, inference_log="[表单] 前端提交了规划表单，直接进入规划",
-                        skills=[])
+    try:  # 读状态可能失败（新会话、库抖动），失败了不影响分流
+        from app.agents.handoffs.travel_agent import create_travel_agent  # 放函数里 import，避免循环导入
+        agent = await create_travel_agent()  # 装配 Agent（状态存在 checkpointer 里）
+        snap = await agent.aget_state({"configurable": {"thread_id": conversation_id}})  # 读快照
+        values = dict(snap.values or {})  # 转成普通字典
+        return values or None  # 新会话是空的，返回 None
+    except Exception:  # 读不到
+        app_logger.warning("读取会话状态失败，本轮路由不带状态", exc_info=True)  # 记一条，继续跑
+        return None  # 当成没有状态
 
 
 class _SkillUiRecorder:  # 定义类 _SkillUiRecorder
@@ -188,45 +195,66 @@ async def _produce(  # 定义异步函数 _produce：收 db、user_id、conversa
         hist_rows = (await db.execute(hist_q)).all()  # 执行查询，把这几条都取出来
         history = [f"{r.role}: {r.content}" for r in reversed(hist_rows)]  # 倒回时间正序，拼成 role: content 给路由用
 
-        # 4. 判断这一轮要不要规划：提交了规划表单、或者是卡片续跑的那一轮，直接算规划，其余交给路由。
-        #    "全程交给 AI"带了表单就看表单上的勾选，没带才从文字里找
+        # 4. 先做确定性分流，再请模型判：
+        #    表单/续跑不用判；天气和单查车票由代码直接答；剩下的才问模型"这是不是规划"。
+        #    规则本身在 services/turn_plan.py，这里只负责执行，日志里会打 [channel]。
         _auto_quick_hit = bool(form.get("auto_confirm")) if form else _hit_auto_confirm(content)
         if _auto_quick_hit:  # 勾了"全程交给 AI"
             stream.push(make_event(ROLE_ASSISTANT, "✈️ 正在为您规划行程，请稍候…\n"))  # 先回一句，让用户知道开始了
 
-        if force_planning:  # 卡片提交后的续跑：一定是规划，不用再问模型
-            router = RouterResult(  # 直接造一个路由结果
-                is_itinerary_planning=True,  # 是规划
-                inference_log="[卡片提交] 车次已选定，续跑住宿步",  # 记下为什么判成规划，排错时看
-                skills=[],  # 续跑不用再显示技能条
-            )  # RouterResult 的参数写完了
-        elif form:  # 前端提交了规划表单：也一定是规划
-            router = _router_from_form(form)  # 按表单勾的交通方式造路由结果，省一次模型调用
-        else:  # 普通的一句话
-            router = await chat_route(content, history=history)  # 问模型这句话是不是要规划，带上最近的历史
+        # 读一次会话状态给路由当上下文（第一句话没有状态可读；读不到也不影响分流）
+        router_state = None
+        if not force_planning and form is None and len(hist_rows) > 1:
+            router_state = await _load_router_state(conversation_id)
 
-        # 5. 像是单独问一趟车的，先走直查（优先于意图判断的结果）。提交的是规划表单就不用看了
-        _direct_text = None if (force_planning or form) else await try_direct_ticket_query(content, stream, conversation_id)
+        plan = await plan_turn(  # 这一轮走哪条通道
+            content, history=history, state=router_state, form=form,  # 这句话、历史、状态、表单
+            force_planning=force_planning,  # 卡片续跑
+            has_pending=has_pending_ticket_query(conversation_id),  # 上一轮直查还在等用户补信息
+        )  # 分流写完了
+        app_logger.info(f"[channel] {plan.channel} ← {plan.reason}")  # 这一轮为什么走这条路
 
-        # 6. 要做规划的话，先回一句"正在规划"，让用户知道在跑；skills 帧紧跟着推
-        if _direct_text is None and router.is_itinerary_planning and not _auto_quick_hit:
+        # 5. 直查/天气：代码答完就结束，不进状态机
+        resolved_text = None  # 代码已经答好的文字（直查/天气）
+        if plan.channel == "direct":  # 单查一趟车/一班机
+            resolved_text = await try_direct_ticket_query(content, stream, conversation_id)  # 代码查 + 代码拼表
+            if resolved_text is None:  # 直查没接住（工具缺失、表格拼不出来）：退回按路由判
+                plan = await plan_turn(  # 跳过天气/直查门禁，直接问模型
+                    content, history=history, state=router_state, form=form,
+                    force_planning=force_planning, has_pending=False, skip_preliminary=True,
+                )
+                app_logger.info(f"[channel] {plan.channel} ← 直查未接住，改由 {plan.reason}")
+        if resolved_text is None and plan.channel == "weather":  # 问天气
+            resolved_text = await try_weather_query(content, stream, intent=detect_intent(content))  # 代码查高德
+            app_logger.info("[weather] 天气由代码直查通道回答，不进状态机")
+
+        # 6. 要做规划的话，先回一句"正在规划"，让用户知道在跑
+        if resolved_text is None and plan.channel == "agent" and not _auto_quick_hit:
             _resume_text = _RESUME_PENDING_TEXT.get(resume_stage or "")  # 看这次续跑有没有专门的提示语
             stream.push(make_event(ROLE_ASSISTANT, _resume_text or (  # 先推一句等待提示，用户不用对着空白干等
                 "\U0001F684 车次已确认，正在为您规划住宿…\n" if force_planning  # 卡片续跑时的提示语
                 else "\u2708\ufe0f 正在为您规划行程，请稍候…\n"  # 普通规划的提示语
             )))  # 后台任务建好了
 
-        # 7. 勾了"全程交给 AI"的表单，看能不能走快速通道
+        # 7. 勾了"全程交给 AI"的，看能不能走快速通道（普通规划消息在这里判定；表单已经判过，这里补建 express_req）
         express_req = None
         express_sync = None  # 快速通道要回写状态机的数据，默认没有
-        if _direct_text is None and router.is_itinerary_planning and not force_planning:  # 要规划、不是直查、不是续跑，才看能不能走快速通道
+        if resolved_text is None and plan.channel in ("agent", "express") and not force_planning:
             from app.services.express_planning_service import try_express_planning  # 放在函数里 import，避免循环导入
             express_req = await try_express_planning(user_id, content, stream, form=form)  # 能走快速通道就返回需求，否则返回 None
+            if express_req is None and plan.channel == "express":  # 表单说要走，但条件复核没过
+                plan = TurnPlan("agent", "快速通道条件复核未通过，回落状态机")  # 回落
+                app_logger.info(f"[channel] {plan.channel} ← {plan.reason}")  # 记一条
+            elif express_req is not None and plan.channel != "express":  # 普通消息命中快速通道
+                plan = TurnPlan("express", "勾了自动确认，走快速通道")  # 换成快速通道
+                app_logger.info(f"[channel] {plan.channel} ← {plan.reason}")  # 记一条
 
-        # 8. 三选一：直查 / 快速通道 / 状态机
-        if _direct_text is not None:
-            full_text, state_step, itinerary_ready, body = _direct_text, None, False, None  # 直查不动状态机，也不出行程
-        elif express_req is not None:  # 能走快速通道
+        planning = plan.channel in ("agent", "express")  # 这一轮算不算规划（后面压缩、出清单都看它）
+
+        # 8. 执行：代码已答 / 快速通道 / 状态机（或闲聊）
+        if resolved_text is not None:  # 直查或天气已经答完
+            full_text, state_step, itinerary_ready, body = resolved_text, None, False, None  # 不动状态机，也不出行程
+        elif plan.channel == "express":  # 能走快速通道
             from app.services.express_planning_service import run_express_planning  # run_express_planning：快速通道主流程：查数据 → 挑选 → 生成行程 → 算预算，返回
             full_text, body, express_sync = await run_express_planning(express_req, stream)  # 一次请求做完整份规划
             if full_text is None:  # 快速通道半路放弃（返回 None）
@@ -236,17 +264,17 @@ async def _produce(  # 定义异步函数 _produce：收 db、user_id、conversa
                 express_req = None
                 full_text, state_step, itinerary_ready, body = await execute_turn(  # 交回状态机，照常跑一轮
                     # 传 user_id、conversation_id，参数 form
-                    user_id, conversation_id, content, router.is_itinerary_planning, stream, form=form
+                    user_id, conversation_id, content, True, stream, form=form
                 )  # execute_turn 的参数写完了
             else:  # 快速通道成功了
                 # 快速通道一次就把行程做完了，和状态机里"交了新行程"是一回事
                 state_step, itinerary_ready = "budget_summarization", True
-        else:  # 其余情况都交给执行器
+        else:  # 状态机（agent）或闲聊（chat）
             # 多城天数不够的提醒不在这里加了：以前只认表单、用户打字说的认不出；而且这时还不知道这一轮
             # 会停在哪一步。现在由执行器在目的地步按状态算（chat_stream_executor 后处理 3）
             full_text, state_step, itinerary_ready, body = await execute_turn(
                 # 传 user_id、conversation_id，参数 form
-                user_id, conversation_id, content, router.is_itinerary_planning, stream, form=form
+                user_id, conversation_id, content, planning, stream, form=form
             )  # execute_turn 的参数写完了
 
         # 9. 行程清单
@@ -254,7 +282,7 @@ async def _produce(  # 定义异步函数 _produce：收 db、user_id、conversa
         # 以前预算步每一轮都重新生成，用户只是问一句"清单在哪"，也拿模型那句短回复去提炼清单，
         # 清单标题会变成那句话，还白白多调一次 DeepSeek 和一堆高德接口
         plan_id = None
-        if router.is_itinerary_planning and itinerary_ready and body:  # 这轮刚交完行程，要生成清单
+        if planning and itinerary_ready and body:  # 这轮刚交完行程，要生成清单
             stream.push(make_event(ROLE_ITINERARY, {  # 先告诉前端：清单生成中
                 "status": "pending", "id": "", "message": "行程清单生成中...",  # 这一行放：状态、id、message
             }))  # stream.push 的参数写完了
@@ -270,7 +298,7 @@ async def _produce(  # 定义异步函数 _produce：收 db、user_id、conversa
                 stream.push(make_event(ROLE_ITINERARY, {  # 告诉前端失败了，回复照常发
                     "status": "error", "id": "", "message": "行程清单生成失败",  # 这一行放：状态、id、message
                 }))  # stream.push 的参数写完了
-        elif router.is_itinerary_planning and state_step == "budget_summarization":  # 已经在预算步，比如只是改了预算
+        elif planning and state_step == "budget_summarization":  # 已经在预算步，比如只是改了预算
             # 行程没变，就不重新生成了，把上一版清单的按钮再挂一次。
             # 预算步的提示词会让模型说"点对话下方的「查看行程清单」"，按钮得一直在最下面
             plan_id = await latest_plan_id(db, conversation_id)
@@ -295,9 +323,13 @@ async def _produce(  # 定义异步函数 _produce：收 db、user_id、conversa
 
         # 12. 存回复。太长的话另存一份压缩版给列表预览用，全文放在 extra_info["original"]
         saved_text = full_text
-        if router.is_itinerary_planning and len(full_text) > COMPRESS_THRESHOLD:  # 规划类长文太长
+        if planning and len(full_text) > COMPRESS_THRESHOLD:  # 规划类长文太长
             saved_text = await compress_content(full_text)  # 压缩成摘要再存，省后面几轮的上下文
-        extra: dict = {"original": full_text, "inference_steps": router.inference_log}  # 全文和判断依据放进 extra_info，排错和回放都用得上
+        extra: dict = {
+            "original": full_text,  # 全文
+            "inference_steps": plan.reason,  # 这一轮为什么走这条通道（路由依据也在里面）
+            "channel": plan.channel,  # 通道：direct/weather/express/agent/chat（指标和排查都用它）
+        }  # 全文和判断依据放进 extra_info，排错和回放都用得上
         if stream.skill_ui:  # 这轮推过卡片
             extra["skill_ui"] = stream.skill_ui  # 存下来，刷新页面还能把卡片画回来
         if plan_id:  # 这轮有清单

@@ -1,13 +1,15 @@
 """技能状态条必须来自状态机真实步骤，不能预告未来步骤。"""
 
-from app.services.chat_contract_service import _router_from_form
+import asyncio
+
 from app.services.chat_stream_executor import _status_for_step
+from app.services.turn_plan import plan_turn
 
 
-def test_form_router_does_not_preannounce_transport_or_hotel():
-    router = _router_from_form({"transport_types": ["train"]})
-    assert router.is_itinerary_planning
-    assert router.skills == []
+def test_form_entry_goes_agent_without_preannouncing_future_steps():
+    # 表单入口不预告交通/酒店：分流只给通道，状态条由状态机真实步骤推
+    plan = asyncio.run(plan_turn("提交表单", form={"transport_types": ["train"]}))
+    assert plan.channel == "agent"
 
 
 def test_status_uses_current_requirement_step_at_form_entry():

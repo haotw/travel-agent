@@ -26,6 +26,7 @@ from app.services.itinerary_render import _INVITE_TAIL, _push_rendered, _render_
 from app.services.reply_cleaning import _scrub_leak_text, _strip_model_weather  # 清理模型回复里漏出来的东西
 from app.services.direct_query import _query_fallback_text, try_direct_ticket_query  # 单查一趟车的直查通道
 from app.services.weather_reply import _weather_blocks, try_weather_query  # 天气由代码查，不让模型写
+from app.services.turn_plan import looks_like_weather_question  # 和分流用同一个天气门禁，闲聊不误判
 from app.services.destination_reply import compose_destination_reply, missing_city_sections  # 拼目的地回复，看每座城有没有介绍
 
 
@@ -545,7 +546,7 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
 
     # 闲聊：问天气、问车票的不交给模型瞎答，走代码查
     _intent = detect_intent(content)
-    if _intent.weather_object:  # 问天气
+    if looks_like_weather_question(content, _intent):  # 问天气（"今天天气不错啊"这种闲聊不算）
         _wx = await try_weather_query(content, stream, intent=_intent)  # 代码查高德回答
         app_logger.info(f"[weather] 闲聊通道改推代码直查天气：{content[:30]}")  # 记一条
         return _wx, None, False, None  # 天气答完了，不走状态机
