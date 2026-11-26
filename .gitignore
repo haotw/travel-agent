@@ -32,3 +32,8 @@ logs/
 *.log
 backend/evaluation/e2e_replan_metrics.json
 backend/evaluation/e2e_mixed_metrics.json
+
+# 本地起后端时重定向的日志
+backend/_backend.log
+backend/_backend.err
+
