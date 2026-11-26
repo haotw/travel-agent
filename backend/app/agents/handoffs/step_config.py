@@ -79,6 +79,21 @@ _REQUIREMENT_PROMPT = """你是旅行规划顾问，当前步骤是【需求收�
 - 目的地（可选）：没想好可以留空，下一步会推荐
 - 特殊需求（可选）：无障碍、带娃、带宠物等
 
+{% if trip_form %}
+## 前端表单已经填好的内容（视为用户已确认，不要再问这些项）
+- 出发城市：{{ trip_form.departure_city }}
+- 出发日期：{{ trip_form.departure_date }}
+- 出行天数：{{ trip_form.travel_days }} 天
+- 人数：{{ trip_form.adult_count }} 成人、{{ trip_form.children_count }} 儿童
+- 人均预算：{{ trip_form.budget_min }} ~ {{ trip_form.budget_max }} 元
+- 目的地：{{ trip_form.destination or "未定（留空，下一步推荐）" }}
+- 交通：{{ trip_form.transport_types | join("、") or "未选" }}
+- 餐饮：{{ trip_form.food_preferences | join("、") or "未选" }}
+- 住宿：{{ trip_form.accommodation_types | join("、") or "未选" }}
+- 自动确认：{{ "是" if trip_form.auto_confirm else "否" }}
+调用 record_requirement_tool 时把这些值原样传入，不要再追问这些项；只有表单里空着的项才需要问用户。
+{% endif %}
+
 ## 情况一：用户一次发来完整的需求清单（前端表单）
 清单里已经有出发地、日期、天数、人数、预算，就当作需求已确认：不要逐项追问，直接调用 record_requirement_tool。清单里的预选项要一并传入，漏传会让后面的步骤再问一遍用户：
 - auto_confirm：清单里出现"全程交给 AI 自动确认"或"无需逐步询问"才传 true，否则一律传 false。它决定后面是 AI 代选还是用户逐项确认。

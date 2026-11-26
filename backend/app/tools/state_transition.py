@@ -52,18 +52,18 @@ def _refuse(runtime, text: str) -> Command:  # 拒绝工具调用：只回一句
 
 @tool  # 把下面的函数包成工具，模型能调
 def record_requirement_tool(  # 需求步的推进工具：记下需求，进入目的地步
-        # 出发城市
-        departure_city: str,
-        # 出发日期
-        departure_date: str,
-        # 玩几天
-        travel_days: int,
+        # 出发城市（表单带了可以省略，以表单为准）
+        departure_city: str = "",
+        # 出发日期（表单带了可以省略）
+        departure_date: str = "",
+        # 玩几天（表单带了可以省略）
+        travel_days: int = 0,
         # 预算下限（元/人）
-        budget_min: float,
+        budget_min: float = 0,
         # 预算上限（元/人）
-        budget_max: float,
+        budget_max: float = 0,
         # 旅行风格
-        travel_styles: list[str],
+        travel_styles: Optional[list[str]] = None,
         # 特殊需求（可选）
         special_needs: str = "",
         # 成人数（默认 1）
@@ -88,11 +88,13 @@ def record_requirement_tool(  # 需求步的推进工具：记下需求，进入
     """
     记录用户的旅行需求，然后进入目的地推荐步骤。
 
+    前端带了表单时，表单里已经填好的项可以不传（以表单为准）；聊天里提需求时再按参数收。
+
     参数说明：
-    - departure_city: 出发城市（必填）
+    - departure_city: 出发城市（表单没带就必填）
     - destination: 目的地（可选）
-    - departure_date: 出发日期，格式 YYYY-MM-DD，如 "2025-08-01"
-    - travel_days: 出行天数，如 5
+    - departure_date: 出发日期，格式 YYYY-MM-DD，如 "2025-08-01"（表单没带就必填）
+    - travel_days: 出行天数，如 5（表单没带就必填）
     - adult_count: 成人数量
     - children_count: 儿童数量（12 岁以下）
     - budget_min: 预算下限（元/人）
@@ -100,6 +102,7 @@ def record_requirement_tool(  # 需求步的推进工具：记下需求，进入
     - travel_styles: 旅行风格列表，可选值：["relaxation", "culture", "adventure", "food"]
     - special_needs: 特殊需求（可选），如 "需要无障碍设施"
     """
+    travel_styles = list(travel_styles or [])  # 工具参数默认 None，统一成列表
 
     # 前端带了结构化表单就以表单为准。模型偶尔会读错（比如自己算出"多城至少 6 天"，把 4 天改成 6 天），
     # 天数一错，后面住宿、预算、行程全跟着错。没带表单（普通聊天里说的需求）就用模型传的
@@ -134,6 +137,12 @@ def record_requirement_tool(  # 需求步的推进工具：记下需求，进入
     # 交通步没有能补记出发城市的工具，所以缺了就得在这一步问清楚
     if not str(departure_city or "").strip():
         return _refuse(runtime, "❌ 还不知道从哪个城市出发，请先问用户出发城市，再记录需求")  # 出发城市是空的：拒绝，让模型先去问
+
+    if not str(departure_date or "").strip():  # 日期还没定
+        return _refuse(runtime, "❌ 还不知道出发日期，请先问用户具体日期（YYYY-MM-DD）再记录需求")
+
+    if int(travel_days or 0) < 1:  # 天数还没定
+        return _refuse(runtime, "❌ 还不知道要玩几天，请先问用户出行天数再记录需求")
 
     # 检查日期格式
     try:
@@ -196,6 +205,7 @@ def record_requirement_tool(  # 需求步的推进工具：记下需求，进入
             )  # 回话写完了
         ],  # 消息列表写完了
         "user_requirement": requirement,  # 把需求写进状态，后面每一步都读它
+        "trip_form": None,  # 表单已经用掉了，清掉，避免改需求时被旧表单覆盖
         # 确认模式写进状态，中间件、编排层都读这一份
         "auto_confirm": auto_confirm,
         "current_step": "destination_recommendation"  # 进入第 2 步

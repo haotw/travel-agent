@@ -245,8 +245,12 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
     """
     if planning:  # 规划类走 Agent，闲聊走最下面
         agent = await create_travel_agent()  # 装配 Agent
-        # trip_form 每一轮都写（没带就是 None）：只在提交表单的那一轮有值，不会被后面的轮次误用
-        input_data = {"messages": [HumanMessage(content=content)], "user_id": user_id, "trip_form": form}
+        # 只有表单轮才写 trip_form：没带就不动状态里的旧值。
+        # 以前每轮都写 None，会把它冲掉——模型第一轮没来得及调 record_requirement_tool 时，
+        # 表单里的日期就丢了，之后怎么问都补不回来
+        input_data = {"messages": [HumanMessage(content=content)], "user_id": user_id}
+        if form is not None:
+            input_data["trip_form"] = form
         # 一轮里工具会来回调很多次，LangGraph 默认的 25 步上限不够用
         config = {"configurable": {"thread_id": conversation_id}, "recursion_limit": 60}
         try:  # 先读这一轮开始前的状态
