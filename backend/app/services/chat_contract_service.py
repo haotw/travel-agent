@@ -176,6 +176,12 @@ async def _produce(  # 定义异步函数 _produce：收 db、user_id、conversa
         resume_stage: str | None = None, form: dict | None = None,  # 参数 resume_stage、form
 ) -> None:  # 参数写完了，返回 None
     """一轮对话真正干活的地方（跑在后台任务里），按下面 1–12 的顺序走；出了错推 error 和 done，最后一定关流"""
+    import time  # 只在这里用：记一轮的端到端耗时
+    from app.core.metrics import CHANNEL_LATENCY, CHANNEL_TURNS  # 分流指标
+
+    started = time.perf_counter()  # 这一轮开始的时间
+    channel = "unknown"  # 还没分流前先记 unknown
+    outcome = "ok"  # 这一轮成没成
     try:  # 清单失败不能拖累整轮回复，单独兜着
         stream = _SkillUiRecorder(stream)  # 外面套一层，顺手记下这一轮推过的卡片
         # 1. 第一条消息拿来当会话标题
@@ -214,6 +220,7 @@ async def _produce(  # 定义异步函数 _produce：收 db、user_id、conversa
             has_pending=has_pending_ticket_query(conversation_id),  # 上一轮直查还在等用户补信息
         )  # 分流写完了
         app_logger.info(f"[channel] {plan.channel} ← {plan.reason}")  # 这一轮为什么走这条路
+        channel = plan.channel  # 记下来给指标用
 
         # 5. 直查/天气：代码答完就结束，不进状态机
         resolved_text = None  # 代码已经答好的文字（直查/天气）
@@ -350,8 +357,11 @@ async def _produce(  # 定义异步函数 _produce：收 db、user_id、conversa
         ))  # db.add 的参数写完了
         await db.commit()  # 提交，这一轮的回复落库
     except Exception as e:  # 中途任何一步出错都走这里
+        outcome = "error"  # 指标记一笔失败
         app_logger.exception("对话服务异常")  # 完整堆栈进日志
         stream.push(make_event(ROLE_ERROR, str(e)))  # 告诉前端出错了
         stream.push(make_event(ROLE_DONE, "finish", code=500))  # 再推一帧 done(500)，前端才知道这轮结束了
     finally:  # 不管成没成功都要收尾
+        CHANNEL_TURNS.labels(channel, outcome).inc()  # 这一轮走了哪条通道、成没成
+        CHANNEL_LATENCY.labels(channel).observe(time.perf_counter() - started)  # 端到端耗时
         stream.close()  # 不关流，接口的 async for 就永远等不到头

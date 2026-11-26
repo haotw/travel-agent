@@ -51,3 +51,12 @@ ITINERARY_ITEM_CHARS = Histogram(
 # reason：gaps 有时段没安排；short 条目写得太短；off_route 写到了路线外的城市。本轮第一次提交时退回模型重写的次数（第二次不再退）
 ITINERARY_REWRITE_ASKS = Counter(
     "routemind_itinerary_rewrite_asks_total", "行程第一次提交被退回重写的次数", ["reason"])  # 按退回原因统计
+
+# ===== 分流通道（V3 / lookups / 路由降级的效果看这里）=====
+# channel：direct/weather/lookup/express/agent/chat/unknown；outcome：ok/error
+CHANNEL_TURNS = Counter(
+    "routemind_channel_turns_total", "每一轮对话走的是哪条通道", ["channel", "outcome"])  # 按通道和成败统计
+# 每一轮从收到用户消息到推 done 的耗时（秒）
+CHANNEL_LATENCY = Histogram(
+    "routemind_turn_latency_seconds", "每一轮对话的端到端耗时", ["channel"],
+    buckets=(1, 2, 3, 5, 8, 12, 20, 30, 60, 120, 300))  # 分桶覆盖短问答到长行程

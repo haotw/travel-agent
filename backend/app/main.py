@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware  # 跨域中间件
 from fastapi.staticfiles import StaticFiles  # 托管静态文件
 from app.config import settings  # 全局配置，下面查 JWT 密钥
 from app.utils.logger import app_logger  # 全项目共用的日志对象
-from app.api.v1 import conversations, cities, itinerary_plans, maps, messages, users, skills  # 所有接口模块
+from app.api.v1 import conversations, cities, itinerary_plans, maps, messages, users, skills, metrics as metrics_api  # 所有接口模块
 import app.core.metrics  # noqa: F401  先把指标注册上，/metrics 一启动就列得出全部指标名
 from app.core.response import (  # 统一响应模块里的三样东西
     global_http_middleware,  # 兜底异常的中间件
@@ -97,6 +97,7 @@ app.include_router(messages.router, prefix="/api/v1")  # 发消息（SSE）+ 拉
 app.include_router(itinerary_plans.router, prefix="/api/v1")  # 行程清单
 app.include_router(skills.router, prefix="/api/v1")  # 聊天里那几张卡片的提交接口
 app.include_router(maps.router, prefix="/api/v1")  # 行程清单地图封面图（后端代理，key 不出后端）
+app.include_router(metrics_api.router, prefix="/api/v1")  # 通道指标（看板/排查用）
 
 
 @app.get("/metrics", include_in_schema=False)  # Prometheus 来这里拉指标，不进接口文档
