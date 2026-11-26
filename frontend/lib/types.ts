@@ -45,6 +45,8 @@ export interface ChatMessage {
   planPending?: boolean;
   /** [MERGE] 内嵌 UI Skill 载荷：来自 SSE skill_ui 帧，MessageItem 按 skill_name 渲染组件 */
   skillUi?: SkillUiFrame;
+  /** [MERGE] 混合交通：一轮可能推多张卡片（高铁 + 航班），按到达顺序渲染 */
+  skillUis?: SkillUiFrame[];
   /** [MERGE] 模型等待态：true 时气泡内展示波浪动画（首个分片到达前 / 分片间歇静默期） */
   waiting?: boolean;
   /** 本地时间戳，用于 React key 稳定性与排序 */

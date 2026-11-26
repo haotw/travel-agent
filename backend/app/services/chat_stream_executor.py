@@ -457,11 +457,12 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
                 if not _is_card(_vals):  # 这一种没有段
                     continue  # 看下一种
                 _done_head, _gap_note, _empty_note, _switch_to = _CARD_TEXTS[_mode]  # 取这种交通的四句固定话
-                if _vals.get("auto_confirm") and not _mixed_modes:  # 全程交给 AI（混合交通先不支持自动代选）
+                if _vals.get("auto_confirm"):  # 全程交给 AI（混合交通逐种代选，最后一起判断是否推进）
                     _picked = await _auto(conversation_id, _vals)  # 代码按规则代选
-                    if _picked:  # 都选好了
+                    if _picked:  # 这一种都选好了
                         text = f"{_done_head}：\n" + "\n".join(f"- {t}" for t in _picked)  # 写进回复，每段一行
-                        state_step = _ACCOMMODATION_STEP  # 步骤进到住宿，用户不用再等
+                        if not _mixed_modes:  # 单方式直接进住宿；混合由 commit_legs 判断是否全选完
+                            state_step = _ACCOMMODATION_STEP
                     else:  # 有段没选上
                         # 没选全（有一段没查到，或者那段都没票）就不往下走。模型这一步手里没有查询工具，
                         # 它写的话没有依据，换成一句老实的说明
@@ -479,6 +480,12 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
                     break
             if _card_texts:  # 混合时把每张卡片的话拼起来
                 text = "\n\n".join(_card_texts)
+            if _mixed_modes:  # 混合自动代选：state_step 以 commit_legs 写完的为准（可能还没全选完）
+                try:
+                    _snap = await agent.aget_state(config)
+                    state_step = (_snap.values or {}).get("current_step") or state_step
+                except Exception:
+                    pass
             # 前面改过交通方式的话，在开头说一声
             for _note in (_fallback_note, _switch_note):
                 if _note and _note not in text:  # 有这句话，还没写进回复

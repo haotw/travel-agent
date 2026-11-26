@@ -193,9 +193,18 @@ function MessageItem({ message, isStreamingTarget }: MessageItemProps) {
           </button>
         )}
 
-        {/* [MERGE] 内嵌 UI Skill（如多段高铁选择卡片）：流结束后才渲染，
+        {/* [MERGE] 内嵌 UI Skill（如多段高铁选择卡片）：流结束后才渲染；
+            混合交通一轮可能有多张（高铁 + 航班），按到达顺序逐张渲染；
             提交成功后卡片保留并锁定（已提交态） */}
-        {message.skillUi && !isStreamingTarget && <SkillBlock frame={message.skillUi} messageId={message.id} />}
+        {!isStreamingTarget &&
+          (message.skillUis?.length
+            ? message.skillUis
+            : message.skillUi
+              ? [message.skillUi]
+              : []
+          ).map((frame, index) => (
+            <SkillBlock key={`${frame.skill_name}-${index}`} frame={frame} messageId={message.id} />
+          ))}
       </div>
     </div>
   );

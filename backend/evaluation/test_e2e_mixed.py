@@ -82,6 +82,7 @@ async def _run(state: dict, name: str = "mixed") -> dict:
         "skills": skills,
         "current_step": values.get("current_step"),
         "leg_modes": values.get("leg_modes"),
+        "leg_selections": values.get("leg_selections"),
     }
 
 
@@ -121,3 +122,18 @@ def test_partial_flight_downgrade() -> None:
     assert (result["leg_modes"] or {}).get("上海→苏州") == "train", result["leg_modes"]
     assert "flight_multi_segment" in result["skills"], result["skills"]
     assert result["current_step"] == "transport_planning", result["current_step"]
+
+
+def test_mixed_auto_select() -> None:
+    """混合 + 自动确认：代码逐种代选，全选完后直接推进住宿，不推卡片"""
+    state = _state()
+    state["auto_confirm"] = True
+
+    result = asyncio.run(_run(state, "mixed-auto"))
+    print(f"\n[auto] {result}")
+
+    assert not result["error"], result["error"]
+    assert result["current_step"] == "accommodation_planning", result["current_step"]
+    assert len(result["leg_selections"] or {}) == 3, result["leg_selections"]
+    assert (result["leg_modes"] or {}).get("北京→上海") == "flight", result["leg_modes"]
+    assert "train_multi_segment" not in result["skills"], result["skills"]

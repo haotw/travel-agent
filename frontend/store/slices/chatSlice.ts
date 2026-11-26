@@ -167,7 +167,8 @@ interface StreamAcc {
   errorText: string;
   planId?: string;
   planPending?: boolean;
-  skillUi?: SkillUiFrame;
+  /** [MERGE] 混合交通：一轮可能推多张卡片，按到达顺序保存 */
+  skillUis: SkillUiFrame[];
   /** [MERGE] 当前是否处于等待态（配合静默计时器做去重，避免重复派发） */
   waiting: boolean;
 }
@@ -217,7 +218,7 @@ function handleStreamEvent(
       // [MERGE] 结构化 UI Skill 载荷（如多段高铁选择卡片）→ 挂到本条消息上，
       // 由 MessageItem 按 skill_name 查注册表内嵌渲染；此处不做任何业务校验
       const frame = evt.content as SkillUiFrame | undefined;
-      if (frame?.skill_name) acc.skillUi = frame;
+      if (frame?.skill_name) acc.skillUis.push(frame);
       break;
     }
     case 'itinerary_plans': {
@@ -265,6 +266,7 @@ async function consumeStream(
     const empty: StreamAcc = {
       fullText: '',
       errorText: '连接中断，请稍后重试。',
+      skillUis: [],
       waiting: false,
     };
     dispatch(commitStreamMessage({ id: msgId, content: empty.errorText }));
@@ -274,7 +276,7 @@ async function consumeStream(
   const el = await waitForStreamTarget(msgId);
   const textNodeRef = { node: document.createTextNode('') };
   el.appendChild(textNodeRef.node);
-  const acc: StreamAcc = { fullText: '', errorText: '', planPending: false, waiting: true };
+  const acc: StreamAcc = { fullText: '', errorText: '', planPending: false, skillUis: [], waiting: true };
   let buffer = '';
 
   // [MERGE] 等待波浪动画：分片流动即退出等待态；静默超过阈值（模型思考/skill 执行）即回到等待态
@@ -334,7 +336,7 @@ async function consumeStream(
       id: msgId,
       content: acc.errorText || acc.fullText,
       planId: acc.planId,
-      skillUi: acc.skillUi,
+      skillUis: acc.skillUis,
     }),
   );
   return acc;
@@ -676,8 +678,10 @@ const chatSlice = createSlice({
       state.messages = action.payload;
     },
     markTrainCardSubmitted(state, action: PayloadAction<{ id: string; selections: Record<string, string> }>) {
-      const frame = state.messages.find((msg) => msg.id === action.payload.id)?.skillUi;
-      if (frame?.skill_name === TRAIN_MULTI_SEGMENT_SKILL) {
+      const msg = state.messages.find((m) => m.id === action.payload.id);
+      const frames = msg?.skillUis ?? (msg?.skillUi ? [msg.skillUi] : []);
+      const frame = frames.find((f) => f.skill_name === TRAIN_MULTI_SEGMENT_SKILL);
+      if (frame) {
         frame.submitted = { selections: action.payload.selections };
       }
     },
@@ -724,7 +728,7 @@ const chatSlice = createSlice({
         id: string;
         content: string;
         planId?: string;
-        skillUi?: SkillUiFrame;
+        skillUis?: SkillUiFrame[];
       }>,
     ) {
       const msg = state.messages.find((m) => m.id === action.payload.id);
@@ -734,15 +738,17 @@ const chatSlice = createSlice({
           msg.planId = action.payload.planId;
           msg.planPending = false; // success 帧已到，"生成中"态结束
         }
-        // [MERGE] 内嵌 UI Skill 载荷：流结束后随消息一起落到 redux，供 MessageItem 渲染卡片。
+        // [MERGE] 内嵌 UI Skill 载荷：混合交通一轮可能有多张（高铁 + 航班）。
         // 后端每轮都会重推同技能卡片（用户刷新页面后卡片消失，靠重推自愈），
-        // 故此处只保留最新一张——清掉历史消息上的同技能载荷，避免同一会话叠出多张相同卡片
-        if (action.payload.skillUi) {
-          msg.skillUi = action.payload.skillUi;
-          const skillName = action.payload.skillUi.skill_name;
-          for (const m of state.messages) {
-            if (m.id !== action.payload.id && m.skillUi?.skill_name === skillName) {
-              delete m.skillUi;
+        // 故清掉历史消息上的同技能载荷，避免同一会话叠出多张相同卡片
+        const frames = action.payload.skillUis ?? [];
+        if (frames.length) {
+          msg.skillUis = frames;
+          for (const frame of frames) {
+            for (const m of state.messages) {
+              if (m.id === action.payload.id) continue;
+              if (m.skillUis) m.skillUis = m.skillUis.filter((f) => f.skill_name !== frame.skill_name);
+              if (m.skillUi?.skill_name === frame.skill_name) delete m.skillUi;
             }
           }
         }
