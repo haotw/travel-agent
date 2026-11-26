@@ -1,11 +1,10 @@
 """意图路由评测数据集
 
-每条用例：(消息, 最近对话历史, 期望 planning, 期望命中的技能任一, 用例说明)
+每条用例：(消息, 最近对话历史, 期望 planning, 用例说明)
 额外可选字段：
-- expect_empty_skills=True 表示"技能必须为空"（仅闲聊用）；skills 给空列表只表示"不检查技能命中"，
-  两者语义不同；
-- channel 是期望最终走哪条通道（direct/weather/express/agent/chat），空字符串表示不检查。
-  tests/evaluation 的通道评测用它算"通道命中率"；planning 评测不看这个字段。
+- expect_empty_skills=True 表示"技能必须为空"（仅闲聊用）——路由已不再产生技能预测，这条恒成立；
+- channel 是期望最终走哪条通道（direct/weather/lookup/express/agent/chat），空字符串表示不检查。
+  通道评测用它算"通道命中率"；planning 评测不看这个字段。
 
 history 采用**线上真实格式**（"role: content"，role 为 user/assistant、半角冒号），
 与 chat_contract_service 拼接口径一致，避免评测输入失真。
@@ -13,8 +12,9 @@ history 采用**线上真实格式**（"role: content"，role 为 user/assistant
 用例为强类型 RouterCase（extra="forbid"）：字段写错在导入期即报错，杜绝断言静默失效。
 来源：把开发期踩过的路由 bug 沉淀为回归用例（对照 app/agents/routers/chat_router.py 与 app/services/turn_plan.py）：
 - 需求收集中的短回答（"杭州"/"2人"）曾被误判闲聊 → history 上下文续接规则（③ 组）
-- 纯问候/闲聊误入规划通道 → planning 必须为 False、技能必须为空（① 组）
-- 明确规划/查询请求 → planning=True 且预选对应技能（② 组）
+- 纯问候/闲聊误入规划通道 → planning 必须为 False（① 组）
+- 明确规划/查询请求 → planning=True（② 组）
+- 路由改成纯文本单行协议后，skills 不再预测（字段保留只为兼容）
 """
 from pydantic import BaseModel, ConfigDict, Field  # 从 pydantic 拿 BaseModel、ConfigDict、Field
 
@@ -40,22 +40,22 @@ CASES: list[RouterCase] = [  # CASES 是一个列表，内容在下面
     RouterCase(msg="你会做什么？", planning=False, expect_empty_skills=True, channel="chat", note="询问能力"),
     # ===== ②a 明确规划：planning=True 且预选规划技能 =====
     RouterCase(msg="帮我规划一次杭州3日游，2个大人", planning=True,  # 一项：RouterCase，展开在下面
-               skills=["itinerary_planning"], channel="agent", note="明确规划请求"),
+               channel="agent", note="明确规划请求"),
     # ===== ② 单项查询：技能照常执行，但不进入规划流程（实测路由器语义：planning=False）=====
     RouterCase(msg="查一下明天杭州的天气", planning=False,  # 一项：RouterCase，展开在下面
-               skills=["weather_query"], channel="weather", note="天气单项查询"),
+               channel="weather", note="天气单项查询"),
     RouterCase(msg="帮我查上海到杭州的高铁票", planning=False,  # 一项：RouterCase，展开在下面
-               skills=["train_query"], channel="direct", note="高铁单项查询"),
+               channel="direct", note="高铁单项查询"),
     RouterCase(msg="杭州有哪些酒店推荐", planning=False,  # 一项：RouterCase，展开在下面
-               skills=["hotel_query"], channel="lookup", note="酒店单项查询（lookup 通道，网页搜索）"),
+               channel="lookup", note="酒店单项查询（lookup 通道，网页搜索）"),
     RouterCase(msg="帮我查上海到北京的航班", planning=False,  # 一项：RouterCase，展开在下面
-               skills=["flight_query"], channel="direct", note="航班单项查询"),
+               channel="direct", note="航班单项查询"),
     RouterCase(msg="杭州有什么好吃的推荐", planning=False,  # 一项：RouterCase，展开在下面
-               skills=["food_recommendation"], channel="lookup", note="美食单项查询"),
+               channel="lookup", note="美食单项查询"),
     RouterCase(msg="从杭州东站怎么到西湖", planning=False,  # 一项：RouterCase，展开在下面
-               skills=["map_navigation"], channel="chat", note="导航单项查询"),
+               channel="chat", note="导航单项查询"),
     RouterCase(msg="杭州有什么值得去的景点", planning=False,  # 一项：RouterCase，展开在下面
-               skills=["search_destination_guide"], channel="lookup", note="景点/攻略单项查询"),
+               channel="lookup", note="景点/攻略单项查询"),
     # ===== ③ 需求收集中的回答（历史 bug 高发区）：有 history 续接必须 planning=True =====
     RouterCase(msg="杭州", history=["assistant: 请问您想去哪里旅游？"],  # 一项：RouterCase，展开在下面
                planning=True, channel="agent", note="答目的地（曾误判闲聊）"),
@@ -72,7 +72,7 @@ CASES: list[RouterCase] = [  # CASES 是一个列表，内容在下面
     RouterCase(msg="可以，就这样", history=["assistant: 已为您生成杭州3日游行程，是否确认？"],
                planning=True, channel="agent", note="确认行程"),
     RouterCase(msg="把第三天换成西湖", history=["assistant: 已为您生成杭州3日游行程"],  # 一项：RouterCase，展开在下面
-               planning=True, skills=["itinerary_planning"], channel="agent", note="修改行程"),
+               planning=True, channel="agent", note="修改行程"),
     # ===== ③负例：有 history 但仍是非规划（防"见 history 就判 planning"过拟合）=====
     RouterCase(msg="哈哈你真有意思", history=["assistant: 你好呀，我是您的旅行助手"],  # 一项：RouterCase，展开在下面
                planning=False, expect_empty_skills=True, channel="chat", note="有历史仍闲聊"),
@@ -81,5 +81,5 @@ CASES: list[RouterCase] = [  # CASES 是一个列表，内容在下面
     # ===== ④ 表单清单场景：一次性完整需求 → planning=True + 规划技能 =====
     # 一项：RouterCase，展开在下面
     RouterCase(msg="我想去苏州旅行，出发地福州，9月20日出发，3天2人，预算人均3000，坐高铁，喜欢文化探索",
-               planning=True, skills=["itinerary_planning"], channel="agent", note="表单式完整需求"),
+               planning=True, channel="agent", note="表单式完整需求"),
 ]  # 列表写完了

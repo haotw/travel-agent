@@ -1,58 +1,50 @@
-"""判断用户这句话要干什么：要不要走规划，前端要显示哪几个技能
+"""判断用户这句话要不要走规划（通道已经在 services/turn_plan 里定好了）
 
-用 OpenAI 兼容客户端的 with_structured_output 直接拿到结构化结果，不用自己从文字里抠 JSON。
-结果只用在两个地方：1. 判断走不走规划；2. inference_log 进 extra_info 供排查。
-（skills 目前不驱动执行，前端状态条用的是状态机的真实步骤，保留只为兼容旧数据和评测。）
+为什么不用 with_structured_output：实测这个网关的 function calling 路径单次 8–12 秒，
+同样提示词纯文本只要 1.7 秒。路由只输出一个布尔，没必要走结构化调用——
+改成"只回一行 PLAN 或 CHAT"，代码解析，解析不了就按词表降级。
+
+RouterResult.skills 保留字段只为兼容旧数据和评测；现在不产生技能预测
+（前端状态条用的是状态机的真实步骤，不需要路由预言）。
 
 chat_route_safe 在外面包了超时和降级：路由只是"选路"，它挂了不该让整轮对话 500。
 """
 import asyncio  # asyncio.wait_for：给路由调用加超时
+import json  # 兼容模型偶尔输出 JSON 的情况
 
-from pydantic import BaseModel, Field  # BaseModel 定义模型要返回的结构；Field 的说明模型也看得到
+from pydantic import BaseModel, Field  # BaseModel 定义模型返回的结构
 from app.core.intent import detect_intent  # 词表意图：路由模型不可用时靠它兜底
 from app.utils.llm_factory import get_qwen_llm  # 统一读取学校接口地址、模型名和 key
 from app.utils.logger import app_logger  # 全项目共用的日志对象
 
-# 技能列表（就是前端 skills 帧能显示的那几种，和规划 Agent 能做的事对应）
-SKILL_CATALOG = [
-    "search_destination_guide(目的地攻略)", "flight_query(航班查询)",  # 括号前的英文名是技能 id，括号里是给人看的名字
-    "train_query(高铁查询)", "hotel_query(酒店住宿)",  # 查高铁和酒店的技能
-    "food_recommendation(美食推荐)", "weather_query(天气查询)",  # 美食和天气的技能
-    "map_navigation(地图导航)", "itinerary_planning(行程规划)",  # 地图和行程规划的技能
-]  # 技能目录写完了
-
-# 路由超时：分类只需要一两百 token，12 秒还没回来就是端点卡住了，按词表降级比让用户干等强。
-# 实测这个端点单次 5–10 秒很常见（21 条用例里有 2 条超过 8 秒），8 秒会把正常请求误判成失败。
-ROUTER_TIMEOUT_SECONDS = 12.0
+# 路由超时：分类只需要几十个 token，8 秒还没回来就是端点卡住了（纯文本正常 2–4 秒）
+ROUTER_TIMEOUT_SECONDS = 8.0
 
 
-class SelectedSkill(BaseModel):  # 模型选中的一个技能
-    """前端 skills 帧里的一项（字段名和前端约定好了，不能改）"""
-    skill_name: str = Field(description="技能唯一标识，取自技能目录括号前的英文名")  # 技能 id，要和目录里的英文名对上
-    title: str = Field(description="技能展示标题，中文")  # 前端状态条上显示的标题
-    desc: str = Field(description="一句话说明本轮用该技能做什么，中文")  # 一句话说明这轮用它干嘛
+class SelectedSkill(BaseModel):  # 保留结构：旧数据和评测还在反序列化它
+    """（已不再产生）前端 skills 帧里的一项"""
+    skill_name: str = Field(description="技能唯一标识")  # 技能 id
+    title: str = Field(description="技能展示标题，中文")  # 展示标题
+    desc: str = Field(description="一句话说明")  # 说明
 
 
-class RouterResult(BaseModel):  # 路由的完整结果，模型必须按这个结构返回
+class RouterResult(BaseModel):  # 路由的完整结果
     """意图判断的结果"""
-    # description 会被放进提示词里：它是写给模型看的判断规则，不是给人看的注释
     is_itinerary_planning: bool = Field(description="用户是否在请求生成/修改行程规划")
-    inference_log: str = Field(description="意图判断的推导过程，中文，供前端展示")  # 判断依据：排错时看模型为什么这么判
-    skills: list[SelectedSkill] = Field(description="本轮预计用到的技能，闲聊时为空列表")  # 闲聊时为空列表，前端状态条就不显示
+    inference_log: str = Field(description="意图判断的依据，中文，供排查")  # 判断依据
+    skills: list[SelectedSkill] = Field(default_factory=list, description="（已废弃，恒为空）")  # 兼容旧数据
 
 
-_ROUTER_PROMPT = (  # 路由提示词，拼好放模块级，每次调用都用这一份
-    "你是旅行助手的意图路由器。判断用户消息是否为行程规划请求，"  # 第一件事：判断是不是规划
-    "并从技能目录中选出本轮预计用到的技能。\n"  # 第二件事：挑出要用的技能
-    f"技能目录：{'、'.join(SKILL_CATALOG)}\n"  # 把技能目录塞进提示词
-    "## 判断规则\n"
-    "1. 闲聊、问候、致谢不算行程规划，技能列表留空；\n"
-    "2. 单项查询不算行程规划（is_itinerary_planning=false）：问天气、查一趟车/一班机、"  # 单项查询交给代码通道
-    "问某地酒店/美食/景点/怎么走、问某个景点门票——这些由别的通道回答，不要判成规划；\n"
-    "3. 正在收集需求/制定行程的对话里的回答（确认、补充信息、选目的地、改某天安排），"  # 中途的短回答要算规划的延续
-    "必须视为行程规划的延续（is_itinerary_planning=true），否则用户回一句「确认」流程就断了；\n"
-    "4. 用户在要求「帮我规划/安排/改行程」时算规划；只是问信息不算。\n"
+_ROUTER_PROMPT = (  # 路由提示词：短、只输出一行
+    "你是旅行助手的意图路由器。只输出一行：PLAN 或 CHAT，竖线后跟不超过 20 字的理由。\n"
+    "PLAN：用户在要求生成/修改行程，或正在回答需求收集里的问题（确认、补充信息、选目的地、改某天）。\n"
+    "CHAT：闲聊、问候、致谢；或者只是问一句信息（天气、车票、酒店、美食、景点、怎么走、门票）。\n"
+    "输出示例：PLAN|用户在确认目的地\n"
 )  # 提示词拼完了
+
+# 历史消息给路由只看最近两条、每条最多 200 字：分类不需要整段行程正文
+_HISTORY_ITEMS = 2
+_HISTORY_CHARS = 200
 
 
 def _state_lines(state: dict | None) -> list[str]:  # 把会话状态压成几行给模型看
@@ -98,31 +90,64 @@ def _prompt_with_context(content: str, history: list[str] | None, state: dict | 
     if state_lines:  # 有状态才加
         prompt += "\n## 当前会话状态\n" + "\n".join(f"- {line}" for line in state_lines) + "\n"
     if history:  # 带了历史才拼
-        # 带上最近几条对话：这样用户只回一句"确认"，也能看出是在接着做规划
-        prompt += "\n\n最近对话记录（供上下文参考）：\n" + "\n".join(history)
+        # 只留最近两条、每条最多 200 字：分类不需要整段行程正文（实测长历史对延迟影响不大，但没必要塞）
+        recent = [" ".join(str(h).split())[:_HISTORY_CHARS] for h in history[-_HISTORY_ITEMS:]]
+        prompt += "\n\n最近对话记录（供上下文参考）：\n" + "\n".join(recent)
     prompt += f"\n\n用户消息：{content}"  # 最后放用户这句话，模型判断的就是它
     return prompt  # 交回拼好的提示词
 
 
-async def chat_route(  # 问模型这句话要干什么，返回结构化的路由结果
+def _parse_router_reply(text: str) -> tuple[bool | None, str]:  # 解析"PLAN|理由"这种一行回复
+    """返回 (是否规划, 理由)；认不出返回 (None, "")，由调用方降级
+
+    模型偶尔会加反引号、句号，或者干脆回 JSON；这里都兼容一下。
+    """
+    raw = str(text or "").strip()  # 原样
+    if not raw:  # 空回复
+        return None, ""
+    first = raw.splitlines()[0].strip().strip("`'\" ")  # 只取第一行，去掉反引号
+    head, _, reason = first.partition("|")  # 竖线前是判定，后面是理由
+    head = head.strip().strip("：:,.。；; ").upper()  # 去掉标点
+    reason = reason.strip()
+    if head.startswith("PLAN") or head.startswith("规划") or head == "是":  # 判成规划
+        return True, reason or head
+    if head.startswith("CHAT") or head.startswith("闲聊") or head in ("否", "不是", "NO"):  # 判成闲聊
+        return False, reason or head
+    try:  # 兼容模型直接回 JSON
+        data = json.loads(raw)
+        if isinstance(data, dict) and "is_itinerary_planning" in data:
+            return bool(data["is_itinerary_planning"]), str(data.get("inference_log") or "")
+    except Exception:  # 不是 JSON
+        pass
+    return None, ""  # 认不出
+
+
+async def chat_route(  # 问模型这句话要不要走规划
     content: str,  # 用户这句话
     history: list[str] | None = None,  # 最近几轮对话（"role: content"）
     state: dict | None = None,  # 会话状态摘要（current_step、需求、已确认项）
 ) -> RouterResult:  # 强类型结果
-    """判断意图，顺便挑出要显示的技能
+    """判断要不要规划：一条纯文本调用，只输出 PLAN/CHAT 一行
 
-    history：最近几轮对话（用户和助手都有），用户只回"确认"这种短话时，靠它接上前面的需求收集。
-    以前只看这一条消息，需求收集到一半就被当成闲聊了。
+    history：最近几轮对话，用户只回"确认"这种短话时，靠它接上前面的需求收集。
     state：会话状态，用来判断"这句话是不是在回答流程里的问题"（比如在交通步说"高铁吧"）。
     """
     prompt = _prompt_with_context(content, history, state)  # 拼提示词
 
-    llm = get_qwen_llm(streaming=False, temperature=0)  # 分类要稳；必须读取学校的 base_url
-    # 这一行做了四件事：把 schema 放进提示词 → 让模型按函数调用的格式返回 → 自动检查 → 变成 RouterResult
-    structured = llm.with_structured_output(RouterResult, method="function_calling")
-    result = await structured.ainvoke(prompt)  # 调模型，等结构化结果回来
-    # 记下判断结果，排查走错路时看这条
-    app_logger.info(f"路由结果: planning={result.is_itinerary_planning}, skills={[s.skill_name for s in result.skills]}")
+    # max_tokens 给小值：路由只输出几十个 token；纯文本调用在这个网关上约 2 秒，
+    # 而结构化（function calling）要 8–12 秒，这是这次提速的关键
+    llm = get_qwen_llm(streaming=False, temperature=0, max_tokens=48)
+    response = await llm.ainvoke(prompt)  # 调模型，等一行文字
+    planning, reason = _parse_router_reply(str(getattr(response, "content", "") or ""))  # 解析
+    if planning is None:  # 输出不合规
+        app_logger.warning(f"⚠️ 路由输出无法解析，按词表降级：{str(getattr(response, 'content', ''))[:80]}")
+        return fallback_router_result(content, state, history)  # 用词表/历史兜底
+    result = RouterResult(  # 造结果
+        is_itinerary_planning=planning,  # 走不走规划
+        inference_log=reason or ("模型判为规划" if planning else "模型判为非规划"),  # 判断依据
+        skills=[],  # 不再产生技能预测
+    )
+    app_logger.info(f"路由结果: planning={planning}（{result.inference_log[:30]}）")  # 记一条
     return result  # 把路由结果交回去
 
 
