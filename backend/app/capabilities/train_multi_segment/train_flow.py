@@ -19,6 +19,7 @@ from app.capabilities.base.transport import (  # 固定流程的几个函数
 )  # 导入写完了
 from app.capabilities.train_multi_segment.train_agent_tool import (  # 查询和核对
     build_train_multi_segment_payload,  # 查全部交通段
+    build_train_segment,  # 只查一段（段级重查/修复单段）
     _PAYLOAD_CACHE,  # 提交核对用的缓存
     ticket_available,  # 判断买不买得到
     get_cached_payload,  # 读取提交侧校验缓存（查询侧由 build_train_multi_segment_payload 写入）
@@ -107,13 +108,10 @@ def build_lead_text(payload: Optional[TrainMultiSegmentPayload]) -> str:  # 卡�
             f"请在下方卡片中依次选定每一段车次，确认无误后一次提交。\n")  # 请用户选好再提交
 
 
-# 同一个会话、同一批段，后面几轮直接用查过的结果，不再重复查 12306
-_SIG_CACHE: SignatureCache[TrainMultiSegmentPayload] = SignatureCache("train")
-
-
-def _all_have_options(payload: TrainMultiSegmentPayload) -> bool:  # 每段都有候选才算完整
-    """高铁的结果每一段都查到车才缓存。某段偶尔没查到就不缓存，下一轮会重新查"""
-    return all(seg.train_list for seg in payload.segments)  # 一段都不能空
+# 同一个会话、同一批段，后面几轮直接用查过的结果，不再重复查 12306。
+# 90 秒 TTL：包括"某段没有班次"的结果也缓存一小会儿——以前这种不缓存，最慢的路线每次都要重查；
+# 90 秒后自动过期重查，卡片上标了查询时间，用户能看出数据是什么时候的。
+_SIG_CACHE: SignatureCache[TrainMultiSegmentPayload] = SignatureCache("train", ttl_seconds=90)
 
 
 # 查数据，优先用缓存
@@ -121,8 +119,8 @@ async def _payload_for(conversation_id: str, legs: list[TrainLeg]) -> TrainMulti
     """同一会话同一批段只查一次 12306：缓存里有就直接用，没有就同时查全部段"""
     return await cached_payload(  # 走公共的缓存流程
         _SIG_CACHE, _PAYLOAD_CACHE, conversation_id, leg_signature(legs),  # 两个缓存、会话 id、路线签名
-        # 没命中就真的去查；查完判断值不值得存
-        lambda: build_train_multi_segment_payload(legs, cache_key=conversation_id), _all_have_options,
+        # 没命中就真的去查；查到的都存（包括某段没班次），90 秒后自然过期
+        lambda: build_train_multi_segment_payload(legs, cache_key=conversation_id), lambda _p: True,
     )  # 调用写完了
 
 
@@ -152,7 +150,7 @@ def _restore_train_payload(
         return cached
     if saved and [(seg.from_, seg.to, seg.date) for seg in saved.segments] == expected:
         _PAYLOAD_CACHE.store(saved, conversation_id)
-        _SIG_CACHE.store(conversation_id, leg_signature(legs), saved, is_complete=_all_have_options)
+        _SIG_CACHE.store(conversation_id, leg_signature(legs), saved)
         return saved
     _PAYLOAD_CACHE.discard(conversation_id)
     return None
@@ -160,12 +158,15 @@ def _restore_train_payload(
 
 async def ensure_train_requery_payload(
     conversation_id: str, saved: TrainMultiSegmentPayload | None = None, *, state: dict | None = None,
+    segment_id: str | None = None,
 ) -> Optional[TrainMultiSegmentPayload]:
     """为旧历史卡片恢复服务器候选缓存，并清除修复前的脏车站数据。
 
     卡片会随聊天消息持久化，但提交核对缓存只在进程内。后端重启后，用户展开旧卡片筛选区时
-    缓存可能为空；修复前的进程缓存还可能带 type/text/id。此时从 LangGraph 当前交通状态
-    重建真实车站和班次，让用户无需新建对话。
+    缓存可能为空；修复前的进程缓存还可能带 type/text/id。
+
+    segment_id 给了就只重查这一段（用户只改一段的站/席别）；只有完全恢复不了时才全量重查，
+    避免"重启后点一个筛选条件 → 先把 3 段全部重查一遍"。
     """
     if state is None:
         _, _, state = await get_agent_and_state(conversation_id)
@@ -178,6 +179,27 @@ async def ensure_train_requery_payload(
     if _has_real_station_options(cached):
         return cached
 
+    # 只修用户点的那一段
+    if cached and segment_id:
+        try:
+            index = int(segment_id.lstrip("s")) - 1
+        except ValueError:
+            index = -1
+        target = next((seg for seg in cached.segments if seg.segment_id == segment_id), None)
+        if target is not None and 0 <= index < len(legs):
+            fresh = await build_train_segment(legs[index], segment_id)  # 只打一次 12306
+            target.from_station_options = fresh.from_station_options  # 修车站选项
+            target.to_station_options = fresh.to_station_options
+            target.train_list = fresh.train_list  # 候选也一起换新
+            target.full_train_list = fresh.full_train_list
+            target.query_status = fresh.query_status
+            target.query_message = fresh.query_message
+            target.queried_at = fresh.queried_at
+            _PAYLOAD_CACHE.store(cached, conversation_id)
+            _SIG_CACHE.store(conversation_id, leg_signature(legs), cached)
+            app_logger.info(f"♻️ 高铁旧卡片只修复了 {segment_id} 一段（其余段沿用原候选）")
+            return cached
+
     app_logger.info("♻️ 高铁旧卡片车站数据缺失或已污染，按当前会话状态重新查询")
     rebuilt = await build_train_multi_segment_payload(legs, cache_key=conversation_id)
     if cached:
@@ -187,7 +209,7 @@ async def ensure_train_requery_payload(
             segment.to_station_options = fresh.to_station_options
         rebuilt = cached
         _PAYLOAD_CACHE.store(rebuilt, conversation_id)
-    _SIG_CACHE.store(conversation_id, leg_signature(legs), rebuilt, is_complete=_all_have_options)
+    _SIG_CACHE.store(conversation_id, leg_signature(legs), rebuilt)
     return rebuilt
 
 
@@ -331,7 +353,7 @@ async def requery_train_segment(
     agent, config, state = await get_agent_and_state(conversation_id)
     if state.get("current_step") != "transport_planning":
         return TrainRequeryResult(ok=False, code="STEP_MISMATCH", msg="当前已不在交通规划步骤，不能修改旧卡片")
-    await ensure_train_requery_payload(conversation_id, saved, state=state)
+    await ensure_train_requery_payload(conversation_id, saved, state=state, segment_id=request.segment_id)
     result = await _requery_cached_segment(conversation_id, request.segment_id,
                                            request.candidate_version, request.criteria, save_card=save_card)
     if result.code in ("OK", "NO_MATCH", "NO_AVAILABLE_TICKET"):

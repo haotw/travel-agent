@@ -98,6 +98,7 @@ class TrainSegment(BaseModel):  # 一段的卡片数据
     to_station_options: list[StationOption] = Field(default_factory=list)
     query_status: Literal["OK", "QUERY_FAILED", "NO_MATCH", "NO_AVAILABLE_TICKET"] = "OK"
     query_message: str = ""
+    queried_at: str = Field(default="", description="这一段的查询时间（本地时间），前端标「查询于 …」")  # 缓存/实时都带
     train_list: list[TrainOption] = Field(  # 候选车次
         default_factory=list,  # 默认空列表
         description="该段候选车次（已按发车时间升序）；查询失败时为空数组，前端置灰该段",  # 字段说明

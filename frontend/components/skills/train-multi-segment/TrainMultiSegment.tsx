@@ -430,7 +430,10 @@ function TrainMultiSegment({
             <span className="font-semibold text-text-serif">
               {currentSegment.from} → {currentSegment.to}
             </span>
-            <span className="text-xs text-text-light">{currentSegment.date}</span>
+            <span className="text-xs text-text-light">
+              {currentSegment.date}
+              {currentSegment.queried_at ? ` · 查询于 ${currentSegment.queried_at}` : ''}
+            </span>
           </div>
           <div className="flex flex-col gap-3">
             {currentEmpty ? (
@@ -526,7 +529,10 @@ function TrainMultiSegment({
                   <span className="text-sm font-semibold text-text-serif">
                     第 {index + 1} 段 · {segment.from} → {segment.to}
                   </span>
-                  <span className="text-xs text-text-light">{segment.date}</span>
+                  <span className="text-xs text-text-light">
+                    {segment.date}
+                    {segment.queried_at ? ` · 查询于 ${segment.queried_at}` : ''}
+                  </span>
                 </div>
                 {train ? (
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-text-main">

@@ -10,6 +10,7 @@
 import asyncio  # asyncio：各段一起查
 import json
 import re
+from datetime import datetime  # 记录每一段的查询时间，卡片上标"查询于 …"
 from typing import Any, Awaitable, Callable, Optional  # 类型提示
 
 from langchain_core.tools import BaseTool  # 工具基类
@@ -314,6 +315,7 @@ async def _query_one_leg(  # 查一段，失败只影响这一段
             date=travel_date, train_list=[],  # 日期，候选是空的
             from_station_options=from_stations or [], to_station_options=to_stations or [],
             query_status="QUERY_FAILED", query_message="12306 数据源查询失败，请稍后重试",
+            queried_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),  # 失败也记时间，前端能标"这条是刚查的"
         )  # 返回写完了
     rows = parse_ticket_rows(raw)  # 解析文本
     full = _rows_to_options(rows, prefer_seat, 200)
@@ -327,9 +329,32 @@ async def _query_one_leg(  # 查一段，失败只影响这一段
         segment_id=segment_id, from_=leg.from_, to=leg.to,  # 段号和起止站
         date=travel_date, train_list=options,  # 日期和候选
         full_train_list=full, from_station_options=from_stations or [], to_station_options=to_stations or [],
-        query_status=status,
+        query_status=status, queried_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),  # 标查询时间（含"没班次"的结果）
         query_message="" if status == "OK" else ("查询成功，但暂时没有可购买席位" if rows else "当前条件内没有匹配班次"),
     )  # 返回写完了
+
+
+async def build_train_segment(  # 只查一段（段级重查 / 重启后修复单段用）
+    leg: TrainLeg, segment_id: str, seat_type: str = "二等座", max_options: int = 10,
+) -> TrainSegment:
+    """只查这一段，返回卡片数据；失败返回空段，不抛异常
+
+    和 build_train_multi_segment_payload 的区别：只打一次 12306，
+    用于"用户只改一段的站/席别"和"旧卡片只有部分段的车站数据脏了"。
+    """
+    query_tool = await _resolve_query_tool()  # 找查票工具
+    if query_tool is None:  # 数据源不可用
+        return TrainSegment(  # 返回空段
+            segment_id=segment_id, from_=leg.from_, to=leg.to, date=(leg.travel_date or "").strip(),
+            train_list=[], query_status="QUERY_FAILED", query_message="12306 数据源暂不可用",
+            queried_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        )  # 空段写完了
+    from_stations, to_stations = await asyncio.gather(  # 两座城的车站一起查
+        _stations_for_city(leg.from_), _stations_for_city(leg.to),
+    )
+    return await _query_one_leg(  # 查这一段
+        query_tool, segment_id, leg, seat_type, max_options, from_stations, to_stations,
+    )
 
 
 async def build_train_multi_segment_payload(  # 查全部交通段，拼成一张卡片
@@ -463,6 +488,7 @@ async def requery_train_segment(cache_key: str, segment_id: str, candidate_versi
     status = "OK" if available else ("NO_AVAILABLE_TICKET" if matched else "NO_MATCH")
     updated = segment.model_copy(update={"candidate_version": segment.candidate_version + 1,
         "criteria": criteria, "full_train_list": full, "train_list": matched[:10], "query_status": status,
+        **({"queried_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")} if needs_query else {}),
         "query_message": "" if status == "OK" else ("条件内有班次但暂无可购买席位" if matched else "条件内没有匹配班次")})
     segments = [updated if item.segment_id == segment_id else item for item in cached.segments]
     if save_card is not None:
@@ -543,6 +569,7 @@ def validate_train_submission(  # 提交时核对：只认 option_id
 __all__ = [  # 对外公开的名字
     "TRAIN_MULTI_SEGMENT_SKILL",  # 卡片名字
     "build_train_multi_segment_payload",  # 查全部交通段
+    "build_train_segment",  # 只查一段
     "get_cached_payload",  # 取缓存的卡片
     "train_score",  # 打分
     "validate_train_submission",  # 提交时核对

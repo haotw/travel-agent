@@ -78,6 +78,8 @@ export interface TrainSegment {
   to_station_options?: StationOption[];
   query_status?: 'OK' | 'QUERY_FAILED' | 'NO_MATCH' | 'NO_AVAILABLE_TICKET';
   query_message?: string;
+  /** 这一段的查询时间（缓存命中时是上次查询的时间），卡片上标「查询于 …」 */
+  queried_at?: string;
   /** 该段可选车次（后端已按发车时间升序）；查询失败时为空数组 */
   train_list: TrainOption[];
 }
