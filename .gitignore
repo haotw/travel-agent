@@ -30,3 +30,4 @@ venv/
 # ===== 日志 =====
 logs/
 *.log
+backend/evaluation/e2e_replan_metrics.json

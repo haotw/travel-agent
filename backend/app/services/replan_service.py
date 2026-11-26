@@ -378,6 +378,8 @@ async def apply_replan_request(
     agent: Any, config: dict, state: dict, content: str, *, form_submission: bool = False,
 ) -> ReplanResult:
     """识别跨步骤交通/住宿修改，并一次写入新条件、回退步骤、清理旧结果。"""
+    from app.services.state_writer import write_state  # 统一写状态入口：Ambiguous update 有兜底
+
     raw = str(content or "").strip()
     if form_submission:  # 完整表单是新规划，不是对旧行程的交通/住宿局部修改
         return ReplanResult()
@@ -392,7 +394,7 @@ async def apply_replan_request(
                 if backup.get(key) is None:
                     backup[key] = CLEAR
             backup["replan_backup"] = None
-            await agent.aupdate_state(config, backup)
+            await write_state(agent, config, backup)
             app_logger.info(f"↩️ 已恢复重选前方案，步骤={backup.get('current_step')}")
             return ReplanResult(
                 wrote=True,
@@ -401,10 +403,15 @@ async def apply_replan_request(
             )
     current_mode = current_transport_mode(state)
     transport_mode = detect_transport_switch(raw, current_mode)
+    intent = detect_intent(raw)
+    # 用户只说「回到交通规划/重新选交通」、没指定方式时，也要确定性回退：
+    # 不能靠模型自己想起来调 go_back_to_transport（同一句话两次跑，模型可能一次调一次不调）。
+    # 要求句子里真的带交通词，避免把「重新选目的地」误判成回交通步。
+    _TRANSPORT_WORDS = ("交通", "高铁", "动车", "火车", "飞机", "航班", "自驾", "驾车")
+    wants_back_transport = intent.wants_back("transport") and any(word in raw for word in _TRANSPORT_WORDS)
     wants_transport = bool(
-        transport_mode
-        and _step_at_or_after(state, _TRANSPORT_STEP)
-        and (detect_intent(raw).wants_back("transport") or state.get("current_step") == _TRANSPORT_STEP)
+        _step_at_or_after(state, _TRANSPORT_STEP)
+        and (transport_mode or wants_back_transport)
     )
     accommodation = parse_accommodation_intent(state, raw)
     if not wants_transport and not accommodation.requested:
@@ -417,8 +424,11 @@ async def apply_replan_request(
     note_parts: list[str] = []
 
     if wants_transport:
-        req["transport_types"] = [transport_mode]
-        note_parts.append(f"已把交通方式改为「{MODE_LABELS[transport_mode]}」并重新查询。")
+        if transport_mode:  # 明确说了改成哪种交通方式
+            req["transport_types"] = [transport_mode]
+            note_parts.append(f"已把交通方式改为「{MODE_LABELS[transport_mode]}」并重新查询。")
+        else:  # 只说要重选、没指定方式：保持原方式，回退到交通步重选
+            note_parts.append("已回到交通规划，请重新选择交通方式。")
 
     if accommodation.requested:
         req, prefs, note = _accommodation_update({**state, "user_requirement": req}, accommodation)
@@ -426,7 +436,7 @@ async def apply_replan_request(
         note_parts.append(note)
 
     update["user_requirement"] = req
-    await agent.aupdate_state(config, update)
+    await write_state(agent, config, update)
     app_logger.info(
         f"🔁 原子重选：{state.get('current_step')} → {target_step}；"
         f"transport={transport_mode or '-'} accommodation={accommodation}"
