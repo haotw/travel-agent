@@ -392,13 +392,42 @@ def _short_items(days: list) -> list[str]:  # 挑出写得太短的条目，第�
     return out  # 交回太短的条目
 
 
+def _rewrite_days(gaps: list[str], short: list[str]) -> set[int]:  # 只重写有问题的那几天
+    """从"补第 3 天上午"/"第 2 天下午…"这些提示里认出是哪一天"""
+    days: set[int] = set()
+    for text in list(gaps or []) + list(short or []):
+        found = re.search(r"第\s*(\d+)\s*天", str(text))
+        if found:
+            days.add(int(found.group(1)))
+    return days
+
+
+def _merge_day_draft(draft: list, submitted: list) -> list:  # 底稿 + 这次补交的天
+    """按 day 号合并：这次交的覆盖同一天，没交的沿用底稿"""
+    by_day: dict[int, dict] = {}
+    for item in list(draft or []) + list(submitted or []):
+        if not isinstance(item, dict):
+            continue
+        try:
+            day_no = int(item.get("day"))
+        except (TypeError, ValueError):
+            continue
+        by_day[day_no] = item
+    return [by_day[key] for key in sorted(by_day)]
+
+
 def _ask_rewrite(runtime, need: int, gaps: list[str], short: list[str],  # 第一次提交不够好就退回：只回话，不改状态
-                 off: list[dict] | None = None, cities: list[str] | None = None) -> Command:  # off 是路线外的条目，cities 是每天该在的城市
-    """本轮第一次提交没写够或写到了路线外：把问题列出来退回模型，不写状态"""
+                 off: list[dict] | None = None, cities: list[str] | None = None,
+                 *, draft: list | None = None) -> Command:  # draft：这次交上来的底稿，留给下次合并
+    """本轮第一次提交没写够：只让模型重交有问题的那几天，其它天用底稿保留
+
+    以前缺第 3 天上午也要把 4 天整份重交，多花 2–3 分钟；现在只补第 3 天。
+    """
     from app.core.metrics import ITINERARY_REWRITE_ASKS  # 放函数里 import
     for reason, items in (("gaps", gaps), ("short", short), ("off_route", off)):  # 三种退回原因各记一次指标
         if items:  # 这一类有问题
             ITINERARY_REWRITE_ASKS.labels(reason).inc()  # 记指标
+    days_to_fix = _rewrite_days(gaps, short)  # 哪几天有问题
     parts = []  # 退回理由的每一段
     if off:  # 写到了路线外的城市
         where = "；".join(f"第 {x['day']} 天应该在{cities[x['day'] - 1]}" for x in off)  # 说清楚每天应该在哪
@@ -414,12 +443,20 @@ def _ask_rewrite(runtime, need: int, gaps: list[str], short: list[str],  # 第�
         parts.append(f"- 写得太短的条目（每条要写到 60~120 字：去哪、怎么过去、看什么或吃什么、门票或人均、待多久、要注意什么）：\n  "
                      # 最多列 12 条，多的只说还有几条
                      + "\n  ".join(short[:12]) + (f"\n  ……还有 {len(short) - 12} 条" if len(short) > 12 else ""))
+    if days_to_fix:  # 能定位到具体哪几天
+        ask = (f"这次只需要重新提交第 {'、'.join(str(d) for d in sorted(days_to_fix))} 天"
+               f"（每天四个时段写全），其它天系统已保留，不用重交；只提交数据，不要输出正文。")
+    else:  # 定位不到就退回全部（兜底）
+        ask = "请改好后重新调用本工具提交全部天数，只提交数据，不要输出正文。"
     app_logger.warning(f"⚠️ 行程第一次提交退回重写：缺 {len(gaps)} 处、太短 {len(short)} 条"  # 记一条
-                       + (f"、路线外 {_off_route_names(off)}" if off else ""))  # 有路线外的城市也记上
-    return Command(update={"messages": [ToolMessage(  # 只写 messages，状态一点不动
-        content=(f"行程还要改一下再交（全程 {need} 天）：\n" + "\n".join(parts)  # 把退回理由拼成一段话
-                 + "\n请改好后重新调用本工具提交全部天数，只提交数据，不要输出正文。"),  # 要求全部天数重新提交
-        tool_call_id=runtime.tool_call_id)]})  # 对应这次工具调用
+                       + (f"、路线外 {_off_route_names(off)}" if off else "")  # 有路线外的城市也记上
+                       + (f"；只重交第 {sorted(days_to_fix)} 天" if days_to_fix else ""))  # 记下范围
+    update: dict = {"messages": [ToolMessage(  # 只写 messages（+ 底稿），状态一点不动
+        content=(f"行程还要改一下再交（全程 {need} 天）：\n" + "\n".join(parts) + "\n" + ask),  # 拼成一段话
+        tool_call_id=runtime.tool_call_id)]}  # 对应这次工具调用
+    if draft:  # 留一份底稿，下次只补交几天时合并
+        update["itinerary_draft"] = draft
+    return Command(update=update)
 
 
 def _submitted_before(state) -> bool:  # 这一轮是不是已经提交过一次行程
@@ -953,6 +990,12 @@ def submit_itinerary_body_tool(  # 行程步的工具：提交逐日行程结构
         })  # 状态更新写完了
     need = int(((state.get("user_requirement") or {}).get("travel_days")) or 0)  # 取总天数，后面的校验都按它来
 
+    _draft = state.get("itinerary_draft")  # 上一轮第一次提交留下的底稿
+    if _draft:  # 这次可能只补交几天：和底稿合并后再校验
+        _before = len(days or [])  # 这次交的天数
+        days = _merge_day_draft(_draft, days)  # 按 day 号合并
+        app_logger.info(f"🧩 行程补交合并：这次交 {_before} 天 + 底稿 {len(_draft)} 天 → {len(days)} 天")
+
     # 预算表要跟着行程一起渲染，所以预算还没算的话，这里顺手算一遍，和行程一起写进状态。
     # 模型经常把预算工具和本工具放在同一轮调用，两个并行执行，本工具这时读不到预算
     auto_budget: dict = {}
@@ -978,10 +1021,10 @@ def submit_itinerary_body_tool(  # 行程步的工具：提交逐日行程结构
     # 路线外的城市先按模型原样查，_fill_day_cities 之后 city 就看不出来了。第一次提交退回，第二次还这么写就删
     _off = _off_route(days, _cities, ctx["frames"], ctx["home"], need)
     _off_note = ""  # 路线外的说明，默认没有
-    if _off and _submitted_before(state):  # 第二次提交还写到路线外
+    if _off:  # 写到路线外：直接由代码删掉，不整份重写（重写要 2–3 分钟，不值）
         days, _off_fixes = _drop_off_route(days, _off, _cities)  # 代码直接删掉
         _off_note = f"{_OFF_ROUTE_MARK}{_off_route_names(_off)}。"  # 留个标记，执行器靠它告诉用户
-        app_logger.warning(f"⚠️ 第二次提交还写到路线外：{'；'.join(_off_fixes[:6])}")  # 记一条
+        app_logger.warning(f"⚠️ 行程写到路线外，已由代码删除：{'；'.join(_off_fixes[:6])}")  # 记一条
         record_fixes(_off_fixes)  # 记指标
         _off = []  # 已经处理完，清空
     days = _fill_day_cities(days, _cities)  # 城市写错的改回路线上的城市
@@ -1006,9 +1049,9 @@ def submit_itinerary_body_tool(  # 行程步的工具：提交逐日行程结构
         # 缺时段、缺整天、缺小贴士：这一轮第一次交的，先退回模型自己补（补出来的是真安排），
         # 第二次还缺才由代码补"自由安排"。以前一缺就补模板句，行程里一排"自由安排"，看着很空
         gaps = [f for f in fixes if _fix_kind(f) in ("slot", "day", "tips")]
-        if (gaps or _short or _off) and not _submitted_before(state):  # 缺东西，又是第一次提交
+        if (gaps or _short) and not _submitted_before(state):  # 缺东西，又是第一次提交
             app_logger.warning(f"⚠️ 行程结构未过校验（本轮第 1 次提交）：{err}")  # 记一条
-            return _ask_rewrite(runtime, need, gaps, _short, _off, _cities)  # 退回模型重写，状态不动
+            return _ask_rewrite(runtime, need, gaps, _short, _off, _cities, draft=days)  # 只让模型补有问题的那几天
         app_logger.warning(f"⚠️ 行程结构未过校验，转由代码规范化（{need} 天）：{err}")  # 第二次还不行，改由代码兜底
         try:  # day 字段可能乱写，先兜着
             body = ItineraryBody.model_validate({"days": fixed}, context=ctx)  # 用修好的版本再校验一次
@@ -1024,7 +1067,7 @@ def submit_itinerary_body_tool(  # 行程步的工具：提交逐日行程结构
         fixes_note = f"（系统已按 {need} 天规范化 {len(fixes)} 处空缺）" if fixes else ""  # 告诉模型代码补了几处
     else:  # 只有几条写到路线外
         if (_short or _off) and not _submitted_before(state):  # 硬约束过了，但太短或写到路线外，第一次也退回
-            return _ask_rewrite(runtime, need, [], _short, _off, _cities)  # 退回模型重写
+            return _ask_rewrite(runtime, need, [], _short, _off, _cities, draft=days)  # 只补写太短的那几天
         fixes_note = ""  # 没有修整，说明留空
 
     dumped = [d.model_dump() for d in body.days]  # 转成普通字典，才能存进状态
@@ -1039,6 +1082,7 @@ def submit_itinerary_body_tool(  # 行程步的工具：提交逐日行程结构
             tool_call_id=runtime.tool_call_id)],  # 对应这次工具调用
         **auto_budget,  # 如果就地补算过预算，一起写进状态
         "itinerary_body": dumped,  # 逐日行程结构，代码靠它拼正文
+        "itinerary_draft": None,  # 收下了，底稿清掉
         "itinerary": [{"day_number": d["day"]} for d in dumped],  # 只留每天的序号，给简单结构用
         "current_step": "budget_summarization",  # 进入预算步
     })  # 状态更新写完了

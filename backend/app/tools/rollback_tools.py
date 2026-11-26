@@ -45,7 +45,7 @@ STEP_STATE_FIELDS = {
     "accommodation_planning": ["selected_accommodation_types", "selected_hotels", "stay_prices",
                                "accommodation_search_preferences"],
     "food_planning": ["selected_food_types"],  # 餐饮步产生的字段
-    "itinerary_generation": ["itinerary", "itinerary_body"],  # 行程步产生的字段
+    "itinerary_generation": ["itinerary", "itinerary_body", "itinerary_draft"],  # 行程步产生的字段
     "budget_summarization": ["budget"],  # 预算步产生的字段
 }  # 字典写完了
 

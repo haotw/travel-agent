@@ -178,6 +178,8 @@ class TravelState(AgentState):  # 整张状态表：每个会话一份，存在 
     # 挂了上面的合并规则，同一步里有人写空值也不会把结果冲掉
     itinerary: NotRequired[Annotated[list[ItineraryDay], _keep_last_non_none]]
     itinerary_body: NotRequired[Annotated[list[dict], _keep_last_non_none]]  # 逐日行程结构，代码靠它拼正文；不传新值就保留
+    # 第一次提交缺时段/太短时留下的底稿：模型只补交有问题的那几天，和它合并后再校验（省掉整份重写）
+    itinerary_draft: NotRequired[list[dict]]
     budget: NotRequired[Annotated[BudgetBreakdown, _keep_last_non_none]]  # 预算明细，同样不传新值就保留
 
     # ========== 其他 ==========
