@@ -40,7 +40,7 @@ STEP_STATE_FIELDS = {
     "destination_recommendation": ["selected_destination"],  # 目的地步产生的字段
     # 交通步产生的字段
     "transport_planning": ["selected_transport", "selected_transport_legs", "leg_selections", "leg_prices",
-                           "leg_search_preferences"],
+                           "leg_modes", "leg_search_preferences"],
     # 住宿步产生的字段
     "accommodation_planning": ["selected_accommodation_types", "selected_hotels", "stay_prices",
                                "accommodation_search_preferences"],

@@ -339,6 +339,7 @@ def _backup(state: dict) -> dict:
         "selected_transport_legs",
         "leg_selections",
         "leg_prices",
+        "leg_modes",
         "leg_search_preferences",
         "selected_accommodation_types",
         "selected_hotels",

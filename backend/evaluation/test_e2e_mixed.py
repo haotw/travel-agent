@@ -52,7 +52,7 @@ def _state() -> dict:
     }
 
 
-async def _run(state: dict, name: str = "mixed") -> dict:
+async def _run(state: dict, name: str = "mixed", content: str = "继续") -> dict:
     patch_offline()
     from app.agents.handoffs.travel_agent import create_travel_agent
     from app.services.chat_stream_executor import execute_turn
@@ -64,7 +64,7 @@ async def _run(state: dict, name: str = "mixed") -> dict:
     error = ""
     try:
         await asyncio.wait_for(
-            execute_turn("e2e-mixed", conv, "继续", True, stream),
+            execute_turn("e2e-mixed", conv, content, True, stream),
             timeout=300,
         )
     except Exception as exc:
@@ -136,4 +136,23 @@ def test_mixed_auto_select() -> None:
     assert result["current_step"] == "accommodation_planning", result["current_step"]
     assert len(result["leg_selections"] or {}) == 3, result["leg_selections"]
     assert (result["leg_modes"] or {}).get("北京→上海") == "flight", result["leg_modes"]
+    assert "train_multi_segment" not in result["skills"], result["skills"]
+
+
+def test_switch_train_to_flight() -> None:
+    """整趟从高铁改成航班：要清掉旧的 leg_modes，不能还推高铁卡片"""
+    state = _state()
+    state["selected_destination"] = "上海"
+    state["user_requirement"]["departure_city"] = "天津"
+    state["user_requirement"]["destination"] = "上海"
+    state["user_requirement"]["transport_types"] = ["train"]
+    state["selected_transport"] = "train"
+    state["leg_modes"] = {"天津→上海": "train", "上海→天津": "train"}
+    state["auto_confirm"] = False
+
+    result = asyncio.run(_run(state, "switch-flight", "换交通方式，我想改成飞机去上海"))
+    print(f"\n[switch] {result}")
+
+    assert not result["error"], result["error"]
+    assert "flight_multi_segment" in result["skills"], result["skills"]
     assert "train_multi_segment" not in result["skills"], result["skills"]
