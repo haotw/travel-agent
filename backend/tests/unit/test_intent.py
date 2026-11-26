@@ -66,6 +66,13 @@ def test_planning_noise():
     assert detect_intent("明天杭州天气怎么样").planning_noise is False
 
 
+def test_lookup_objects():
+    assert detect_intent("杭州有哪些酒店推荐").lookup_object == "hotel"
+    assert detect_intent("杭州有什么好吃的").lookup_object == "food"
+    assert detect_intent("杭州有什么值得去的景点").lookup_object == "attraction"
+    assert detect_intent("帮我规划杭州3日游").lookup_object is None
+
+
 # ===== 改天数 =====
 @pytest.mark.parametrize("text,current,expected", [
     ("多玩一天", 4, 5),

@@ -13,6 +13,9 @@ _TRANSPORT_STEP = "transport_planning"  # 交通步的名字
 # 交通方式 → 给人看的名字（改交通方式的提示、换成高铁的说明都用它）
 MODE_LABELS = {"train": "高铁", "flight": "航班", "driving": "自驾"}
 
+# 口语说法：反问时用"坐飞机"比"坐航班"自然
+_MODE_VERBS = {"train": "高铁", "flight": "飞机", "driving": "自驾"}
+
 # 口语说法 → 交通方式。和三个 flow 里的表单词表一样，再加上几种口语说法；用命名分组看是哪种方式
 _MODE_RE = re.compile(
     r"(?P<train>高铁|动车|火车|铁路)"  # 高铁的说法
@@ -76,6 +79,64 @@ def detect_transport_switch(text: str, current: Optional[str] = None) -> Optiona
     return None  # 没有要换的
 
 
+# 短句换交通：用户只说了方式（"飞机吧""那就高铁"）时，不需要"换/改/坐"这类动词也能认出来
+_BARE_TRAIL = "吧呀啊哦嘛啦呗"  # 句尾语气词
+_BARE_LEADS = ("那就", "那", "就", "还是", "改坐", "改乘", "换坐", "换乘", "改", "换", "坐", "乘")  # 引导词
+_BARE_QUESTION = ("吗", "呢", "怎么", "多少", "是不是", "？", "?", "快", "慢", "贵", "便宜", "方便", "安全", "路线")  # 像在提问
+_MODE_WORDS = ("高铁", "动车", "火车", "铁路", "飞机", "航班", "机票", "乘机", "飞过去", "自驾", "开车", "驾车")  # 方式词
+
+
+def bare_mode_switch(text: str, current: Optional[str] = None) -> Optional[str]:  # 光说了方式、没带动词
+    """短句只说了某种交通方式（"飞机吧""那就高铁"）时，返回要换成的；不是这种短句返回 None
+
+    为什么单独一条规则：apply_replan_request 以前要求"换/改/坐/乘"这类动词，
+    "飞机吧"在住宿步及以后根本不触发，最后落到模型手里碰运气。
+    """
+    raw = str(text or "").strip()  # 原话
+    if not raw or raw.startswith(_SYNTH_PREFIXES):  # 空的/代码拼的
+        return None
+    if any(q in raw for q in _BARE_QUESTION):  # 是问句（"飞机呢""飞机快吗"），不当作要换
+        return None
+    core = raw.rstrip(_BARE_TRAIL).strip()  # 去掉句尾语气词
+    if len(core) > 8:  # 太长，多半在说别的
+        return None
+    mode = detect_transport_switch(raw, current)  # 想换成哪种
+    if not mode:  # 没提、或提的是现在这种
+        return None
+    rest = core  # 去掉方式词和引导词，看还剩什么
+    for word in _MODE_WORDS:  # 去掉方式词
+        rest = rest.replace(word, "")
+    for lead in _BARE_LEADS:  # 去掉引导词
+        if rest.startswith(lead):
+            rest = rest[len(lead):]
+    rest = rest.strip(" ，,。.!！")  # 去掉残留标点/空格
+    return mode if not rest else None  # 只剩方式词才算"光说了方式"
+
+
+def switch_suggestion(text: str, current: Optional[str] = None) -> Optional[str]:  # 最后兜底：问一句是不是想换
+    """用户像是想换交通、但说得像在提问（"飞机呢""飞机快吗"）→ 给一句引导，让他明确说
+
+    不猜、不改状态：只回一句"您是想换成坐飞机吗？要换就回我一句「换成飞机」"。
+    这样下一轮走的是确定性规则（"换成飞机"能命中 verbs），不用引入"待确认意图"那套状态。
+    """
+    raw = str(text or "").strip()  # 原话
+    if not raw or raw.startswith(_SYNTH_PREFIXES):  # 空的/代码拼的
+        return None
+    if any(w in raw for w in ("机场", "车站", "怎么去", "怎么走", "路线", "到站")):  # 在问路，不是换交通
+        return None
+    mode = detect_transport_switch(raw, current)  # 想换成哪种
+    if not mode:  # 没提/提的是现在这种
+        return None
+    if bare_mode_switch(raw, current):  # 已经是明确的短句，直接换，不用问
+        return None
+    if not any(w in raw for w in ("呢", "吗", "？", "?", "还是", "不如", "要不")):  # 不像在问/犹豫
+        return None
+    if len(raw) > 20:  # 太长，多半在说别的
+        return None
+    label = _MODE_VERBS[mode]  # 口语里的说法：坐飞机比"坐航班"自然
+    return f"您是想换成坐{label}吗？如果要换，回我一句「换成{label}」就行。"  # 引导式反问
+
+
 async def switch_transport_mode(agent: Any, config: dict, state: dict, target: str) -> dict:  # 写状态：换交通方式，并清掉交通步的数据
     """把交通方式改成 target（只留这一种），写进状态；返回改完以后的状态
 
@@ -121,6 +182,8 @@ __all__ = [  # 对外公开的名字
     "MODE_LABELS",  # 三种交通的中文名
     "current_transport_mode",  # 现在走哪种
     "detect_transport_switch",  # 认用户想换成哪种
+    "bare_mode_switch",  # 光说了方式的短句（"飞机吧"）
+    "switch_suggestion",  # 像在提问时的引导式反问
     "switch_transport_mode",  # 写状态
     "apply_transport_switch",  # 执行入口
 ]  # 列表写完了

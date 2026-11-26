@@ -47,15 +47,15 @@ CASES: list[RouterCase] = [  # CASES 是一个列表，内容在下面
     RouterCase(msg="帮我查上海到杭州的高铁票", planning=False,  # 一项：RouterCase，展开在下面
                skills=["train_query"], channel="direct", note="高铁单项查询"),
     RouterCase(msg="杭州有哪些酒店推荐", planning=False,  # 一项：RouterCase，展开在下面
-               skills=["hotel_query"], channel="chat", note="酒店单项查询（当前走闲聊通道，P0-2 待接工具）"),
+               skills=["hotel_query"], channel="lookup", note="酒店单项查询（lookup 通道，网页搜索）"),
     RouterCase(msg="帮我查上海到北京的航班", planning=False,  # 一项：RouterCase，展开在下面
                skills=["flight_query"], channel="direct", note="航班单项查询"),
     RouterCase(msg="杭州有什么好吃的推荐", planning=False,  # 一项：RouterCase，展开在下面
-               skills=["food_recommendation"], channel="chat", note="美食单项查询"),
+               skills=["food_recommendation"], channel="lookup", note="美食单项查询"),
     RouterCase(msg="从杭州东站怎么到西湖", planning=False,  # 一项：RouterCase，展开在下面
                skills=["map_navigation"], channel="chat", note="导航单项查询"),
     RouterCase(msg="杭州有什么值得去的景点", planning=False,  # 一项：RouterCase，展开在下面
-               skills=["search_destination_guide"], channel="chat", note="攻略单项查询"),
+               skills=["search_destination_guide"], channel="lookup", note="景点/攻略单项查询"),
     # ===== ③ 需求收集中的回答（历史 bug 高发区）：有 history 续接必须 planning=True =====
     RouterCase(msg="杭州", history=["assistant: 请问您想去哪里旅游？"],  # 一项：RouterCase，展开在下面
                planning=True, channel="agent", note="答目的地（曾误判闲聊）"),

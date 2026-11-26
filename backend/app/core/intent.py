@@ -33,6 +33,13 @@ EXTRA_ASK_WORDS = frozenset({
     "安排", "路线", "门票", "美食", "景点", "必去", "逛街",  # 路线、门票、美食这些也是另外的问题
     "怎么玩", "怎么走", "怎么去", "怎么安排", "怎么办",  # 各种"怎么"的问法
 })  # 词表写完了
+
+# ===== 单项信息查询的对象：问信息，不是做行程 =====
+# 这三类问题以前会被当成闲聊，交给模型凭记忆答（酒店名、餐厅、景点都可能编）。
+# 现在由 lookup 通道代码查网页搜索，带来源直出。
+HOTEL_OBJECTS = frozenset({"酒店", "住宿", "民宿", "青旅", "青年旅社", "客栈", "宾馆", "住哪", "住哪里"})
+FOOD_OBJECTS = frozenset({"美食", "好吃的", "餐厅", "小吃", "特色菜", "吃什么", "饭馆", "菜馆", "美食街", "夜市"})
+ATTRACTION_OBJECTS = frozenset({"景点", "必去", "好玩", "值得去", "打卡", "博物馆", "古镇", "公园", "夜景", "游乐园"})
 QUERY_VERBS = frozenset({"查", "搜", "问", "看看", "有没", "还有", "多少"})  # 表示"我要查"的动词，单查车票时才带这些词
 # 出现这些词，说明用户要的是做行程，不是查一趟车
 PLANNING_NOISE = frozenset({
@@ -114,6 +121,9 @@ class UserIntent:  # 一句话的意图结果，后面各处只读不改
     train_object: bool = False          # 提到了车票、车次
     flight_object: bool = False         # 提到了航班、机票
     weather_object: bool = False        # 提到了天气
+    hotel_object: bool = False          # 问酒店/住宿
+    food_object: bool = False           # 问美食/餐厅
+    attraction_object: bool = False     # 问景点/好玩
     extra_ask: bool = False             # 问天气时还顺带问了别的
     query_verb: bool = False  # 有没有"查、问"这类动词
     date_word: bool = False  # 有没有明天、后天这类日期词
@@ -140,6 +150,17 @@ class UserIntent:  # 一句话的意图结果，后面各处只读不改
         """用户有没有说要换 / 改 / 重新选这一项"""
         return bool(self.back.get(key))  # 查字典，没有就当没提
 
+    @property
+    def lookup_object(self) -> str | None:  # 单项信息查询问的是哪一类
+        """hotel / food / attraction；都不是返回 None"""
+        if self.hotel_object:  # 问酒店
+            return "hotel"
+        if self.food_object:  # 问美食
+            return "food"
+        if self.attraction_object:  # 问景点
+            return "attraction"
+        return None  # 都不是
+
 
 def detect_intent(text: str) -> UserIntent:  # 扫一遍词表，把一句话变成意图结果；不问模型，又快又省钱
     """把一句话扫一遍，返回意图结果。纯字符串比对，不调模型"""
@@ -159,6 +180,9 @@ def detect_intent(text: str) -> UserIntent:  # 扫一遍词表，把一句话变
         flight_object=_hit(raw, FLIGHT_OBJECTS),  # 有没有提到航班
         query_verb=_hit(raw, QUERY_VERBS),  # 有没有查询动词
         weather_object=_hit(raw, WEATHER_OBJECTS),  # 有没有提到天气
+        hotel_object=_hit(raw, HOTEL_OBJECTS),  # 有没有问酒店
+        food_object=_hit(raw, FOOD_OBJECTS),  # 有没有问美食
+        attraction_object=_hit(raw, ATTRACTION_OBJECTS),  # 有没有问景点
         extra_ask=_hit(raw, EXTRA_ASK_WORDS),  # 有没有顺带问别的
         date_word=_hit(raw, DATE_WORDS),  # 有没有日期词
         planning_noise=_hit(raw, PLANNING_NOISE),  # 听起来像不像规划

@@ -21,7 +21,7 @@ from app.core.intent import detect_intent, UserIntent  # 词表意图：不调�
 from app.services.direct_query import _cities_in  # 认城市（和天气/直查共用一张城市表）
 
 # 通道名。前端/日志/用例都用这几个字符串，别在别处再写一遍字面量
-Channel = Literal["weather", "direct", "express", "agent", "chat"]
+Channel = Literal["weather", "direct", "express", "agent", "chat", "lookup"]
 
 
 @dataclass(frozen=True)  # frozen：结果建好就不改，测试里可以直接比
@@ -41,8 +41,14 @@ _WEATHER_ASK_WORDS = (
 )
 # 纯闲聊：没有城市、也没有问法时，只是随口评价天气，不能拿去查
 _WEATHER_SMALLTALK = ("不错", "真好", "很好", "挺好", "舒服", "晴朗", "好天气", "天气好", "风和日丽")
-# 明确在要行程：这类话里顺带提到天气，也不能被天气通道抢走
-_PLANNING_STRONG = ("规划", "行程", "攻略", "预算", "几天", "日游", "自由行", "方案", "安排", "定制", "计划")
+# 明确在要行程：这类话里顺带提到天气，也不能被天气通道抢走。
+# 不收"几天"：会把"那几天天气怎么样"误判成规划请求
+_PLANNING_STRONG = ("规划", "行程", "攻略", "预算", "日游", "自由行", "方案", "安排", "定制", "计划")
+
+# 单项信息查询（lookup）：要有"问"的意思，才认为是在打听信息
+_LOOKUP_ASK = ("推荐", "哪家", "哪些", "有什么", "哪里", "介绍", "排行", "怎么选", "值得", "好吃", "好玩", "求", "？", "?", "吗")
+# 带这些词是在改行程条件（"酒店太贵了"），不是打听信息 → 交给预处理器/状态机，不进 lookup
+_LOOKUP_CHANGE = ("换", "改", "太贵", "便宜点", "好一点", "重新", "不要", "别")
 
 
 def _hit(text: str, words) -> bool:  # 小工具：这段话里有没有词表里的词
@@ -71,6 +77,22 @@ def looks_like_weather_question(content: str, intent: UserIntent) -> bool:
     return True
 
 
+def looks_like_lookup(content: str, intent: UserIntent) -> bool:  # 是不是在打听酒店/美食/景点
+    """单项信息查询：问某地有什么酒店/好吃的/好玩的，而不是在做行程、也不是在改条件
+
+    以前这类问题落到闲聊通道，由模型凭记忆答，酒店名和餐厅可能是编的。
+    """
+    if intent.planning_noise or intent.looks_like_query or intent.weather_object:  # 是规划/查车票/问天气，都不归它
+        return False
+    if not intent.lookup_object:  # 没提酒店/美食/景点
+        return False
+    asks = _hit(content, _LOOKUP_ASK)  # 有没有"推荐/哪些/有什么"这类问法
+    cities = _cities_in(content)  # 有没有点名城市
+    if _hit(content, _LOOKUP_CHANGE) and not asks:  # 在改条件（"酒店太贵了"），不是打听
+        return False
+    return bool(asks or cities)  # 有问法或有城市才算
+
+
 def preliminary_channel(
     content: str, intent: UserIntent, *, has_pending: bool = False,
 ) -> Optional[TurnPlan]:
@@ -82,6 +104,8 @@ def preliminary_channel(
         return TurnPlan("direct", "单查一趟车/一班机（有交通词 + 查询动词或日期，或上一轮在追问）")
     if looks_like_weather_question(content, intent):  # 问天气
         return TurnPlan("weather", "问天气：代码查高德后直出，不让模型写数字")
+    if looks_like_lookup(content, intent):  # 问酒店/美食/景点
+        return TurnPlan("lookup", "单项信息查询：代码查网页搜索后带来源直出")
     return None  # 定不下来，交给模型
 
 

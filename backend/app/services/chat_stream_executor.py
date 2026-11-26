@@ -295,6 +295,10 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
             _replan_req = dict((pre_snap.values or {}).get("user_requirement") or {})
             _replan_accommodation_prefs = (pre_snap.values or {}).get("accommodation_search_preferences")
 
+        if _replan and getattr(_replan, "ask", ""):  # 像是在问要不要换交通：反问一句就结束，不改状态
+            await _push_rendered(stream, _replan.ask)  # 按字速推给前端
+            return _replan.ask, turn_step, False, None  # 这一轮到此结束，模型不跑
+
         # 到这里表单重置、改天数和重选条件都已经落库，turn_step 才是本轮真正开始执行的步骤。
         _push_step_status(stream, turn_step, pre_snap.values or {})
         text = await _collect_reply(agent, input_data, config)  # 状态都改好了，这才让 Agent 跑，整轮跑完只取最后一段
@@ -547,7 +551,7 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
     # 闲聊：问天气、问车票的不交给模型瞎答，走代码查
     _intent = detect_intent(content)
     if looks_like_weather_question(content, _intent):  # 问天气（"今天天气不错啊"这种闲聊不算）
-        _wx = await try_weather_query(content, stream, intent=_intent)  # 代码查高德回答
+        _wx = await try_weather_query(content, stream, intent=_intent, state=pre_snap.values or {})  # 代码查高德回答（带状态补城市/日期）
         app_logger.info(f"[weather] 闲聊通道改推代码直查天气：{content[:30]}")  # 记一条
         return _wx, None, False, None  # 天气答完了，不走状态机
     if _intent.transport_object:  # 问车票或航班

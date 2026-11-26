@@ -17,6 +17,7 @@ from app.core.intent import detect_intent  # 词表意图：判断勾没勾自�
 from app.services.chat_stream_executor import execute_turn  # execute_turn：跑一轮：规划类的消息交给 Agent
 from app.services.direct_query import has_pending_ticket_query, try_direct_ticket_query  # 直查通道；has_pending 判断上一轮是否还在追问
 from app.services.turn_plan import TurnPlan, plan_turn  # 分流：这一轮走哪条通道（纯函数，可单测）
+from app.services.lookup_query import try_lookup_query  # 单项信息查询：酒店/美食/景点，代码查网页搜索
 from app.services.weather_reply import try_weather_query  # 天气：代码查高德后直出，不让模型写数字
 from app.services.itinerary_plan_service import generate_plan, latest_plan_id  # generate_plan：把行程整理成清单存进数据库
 from app.services.chat_compress_service import compress_content, COMPRESS_THRESHOLD  # compress_content：压缩长文为摘要
@@ -225,8 +226,14 @@ async def _produce(  # 定义异步函数 _produce：收 db、user_id、conversa
                 )
                 app_logger.info(f"[channel] {plan.channel} ← 直查未接住，改由 {plan.reason}")
         if resolved_text is None and plan.channel == "weather":  # 问天气
-            resolved_text = await try_weather_query(content, stream, intent=detect_intent(content))  # 代码查高德
+            resolved_text = await try_weather_query(  # 代码查高德，带上会话状态补城市/日期窗口
+                content, stream, intent=detect_intent(content), state=router_state,
+            )
             app_logger.info("[weather] 天气由代码直查通道回答，不进状态机")
+
+        if resolved_text is None and plan.channel == "lookup":  # 问酒店/美食/景点
+            resolved_text = await try_lookup_query(content, stream, state=router_state)  # 代码查网页搜索，带来源直出
+            app_logger.info("[lookup] 单项信息查询由代码直出，不进状态机")
 
         # 6. 要做规划的话，先回一句"正在规划"，让用户知道在跑
         if resolved_text is None and plan.channel == "agent" and not _auto_quick_hit:

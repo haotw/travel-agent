@@ -18,7 +18,7 @@ from app.config import settings  # 记录被测模型
 from app.services.turn_plan import plan_turn  # 真正被测的分流
 from evaluation.router_cases import CASES  # 带 channel 的用例
 
-CHANNELS = ["direct", "weather", "express", "agent", "chat"]  # 混淆矩阵的行列
+CHANNELS = ["direct", "weather", "lookup", "express", "agent", "chat"]  # 混淆矩阵的行列
 
 
 def test_channel_accuracy():

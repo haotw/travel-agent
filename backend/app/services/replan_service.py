@@ -13,8 +13,10 @@ from typing import Any, Optional
 from app.core.intent import detect_intent, named_cities
 from app.services.transport_switch_service import (
     MODE_LABELS,
+    bare_mode_switch,
     current_transport_mode,
     detect_transport_switch,
+    switch_suggestion,
 )
 from app.core.state import CLEAR
 from app.tools.rollback_tools import ALL_STEPS, rollback_state_update
@@ -103,6 +105,7 @@ class ReplanResult:
     wrote: bool = False
     target_step: Optional[str] = None
     note: str = ""
+    ask: str = ""  # 需要反问用户一句（像想换交通，但说得像提问）
     transport_mode: Optional[str] = None
     accommodation: AccommodationIntent = field(default_factory=AccommodationIntent)
 
@@ -410,12 +413,21 @@ async def apply_replan_request(
     # 要求句子里真的带交通词，避免把「重新选目的地」误判成回交通步。
     _TRANSPORT_WORDS = ("交通", "高铁", "动车", "火车", "飞机", "航班", "自驾", "驾车")
     wants_back_transport = intent.wants_back("transport") and any(word in raw for word in _TRANSPORT_WORDS)
+    # 只提了方式词（"飞机吧""那就高铁"）也算换；但"飞机场怎么去""航班几点"这种提问不算，
+    # 以前只看 transport_mode，任何提到"飞机"的话都会被当成换交通
+    bare_switch = bare_mode_switch(raw, current_mode) if transport_mode else None
+    has_switch_verb = any(word in raw for word in ("换成", "改坐", "改乘", "换坐", "换乘", "坐", "乘"))
     wants_transport = bool(
         _step_at_or_after(state, _TRANSPORT_STEP)
-        and (transport_mode or wants_back_transport)
+        and (wants_back_transport or bare_switch or (transport_mode and has_switch_verb))
     )
     accommodation = parse_accommodation_intent(state, raw)
     if not wants_transport and not accommodation.requested:
+        # 说得像"想换交通"又像在提问（"飞机呢""飞机快吗"）：反问一句，不猜、不改状态
+        advice = switch_suggestion(raw, current_mode) if _step_at_or_after(state, _TRANSPORT_STEP) else None
+        if advice:
+            app_logger.info(f"❓ 用户像是想换交通，先反问确认：{raw[:40]}")
+            return ReplanResult(ask=advice)
         return ReplanResult()
 
     target_step = _TRANSPORT_STEP if wants_transport else _ACCOMMODATION_STEP

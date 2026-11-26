@@ -1,5 +1,6 @@
 """天气都由代码查：用户直接问天气时，代码查高德再拼成文字；目的地推荐那一步后面的天气也在这里生成，模型写的天气一律不用"""
 import asyncio  # asyncio：几座城一起查
+import re  # re：从状态里的多城目的地串里切城市
 from datetime import date, timedelta  # 算日期窗口
 from langchain_core.messages import HumanMessage  # 把问题包成模型认的消息
 from app.core.events import make_event, ROLE_ASSISTANT  # 造事件帧
@@ -12,6 +13,25 @@ from app.services.reply_cleaning import _strip_model_weather  # 删模型写的�
 
 
 _WEATHER_CITY_MAX = 3  # 最多列几座城的天气，城市太多会拖慢
+
+
+def _state_cities(state: dict | None) -> list[str]:  # 原话没提城市时，从会话状态里取目的地
+    """这次行程的目的地城市（selected_destination 优先，其次需求里的 destination）"""
+    if not state:  # 没有状态
+        return []  # 返回空
+    dest = str(state.get("selected_destination") or ((state.get("user_requirement") or {}).get("destination") or ""))  # 多城用顿号连着
+    return [c.strip() for c in re.split(r"[、,，/]", dest) if c.strip()][:_WEATHER_CITY_MAX]  # 切开、去空、最多几座
+
+
+def _trip_window(state: dict | None) -> tuple[str, int]:  # 行程的出发日和天数
+    """行程窗口：(出发日, 天数)；状态里没有就返回 ("", 0)"""
+    req = (state or {}).get("user_requirement") or {}  # 需求
+    start = str(req.get("departure_date") or "")[:10]  # 出发日（只取日期部分）
+    try:  # 天数可能是脏数据
+        days = int(req.get("travel_days") or 0)  # 天数
+    except (TypeError, ValueError):  # 转不了
+        days = 0  # 当没有
+    return (start, days) if start and days > 0 else ("", 0)  # 两个都有才算有窗口
 
 
 async def _weather_casts(tool, city: str, log_prefix: str) -> list | None:  # 查一座城的天气，失败返回 None
@@ -30,17 +50,18 @@ async def _weather_casts(tool, city: str, log_prefix: str) -> list | None:  # �
         app_logger.warning(f"{log_prefix}{city} | {type(e).__name__}: {e}")  # 记一条
         return None  # 返回 None，只影响这一座城
 
-async def try_weather_query(content: str, stream=None, intent=None) -> str | None:  # 闲聊问天气时走这里：代码查，模型不写数字
-    """闲聊里看出用户在问天气：代码直接查高德、拼成文字，不让模型转述
+async def try_weather_query(content: str, stream=None, intent=None, state: dict | None = None) -> str | None:  # 问天气时走这里：代码查，模型不写数字
+    """闲聊/中途问天气：代码直接查高德、拼成文字，不让模型转述
 
-    问天气但没说哪座城，就追问；查失败了就老实说，不编；不是问天气的返回 None。
-    intent 可以从外面传进来，免得再判断一遍；不传就在这里自己判断
+    问天气但没说哪座城，就先用会话状态里的目的地（"那几天天气怎么样"就是这种）；
+    状态里也没有才追问。查失败了就老实说，不编；不是问天气的返回 None。
+    state 是会话快照；有出发日和天数时，按行程窗口给那几天的天气。
     """
     intent = intent or detect_intent(content)  # 没传意图就算一次
     if not intent.weather_object:  # 不是问天气
         return None  # 不接管
-    cities = _cities_in(content)  # 找提到的城市
-    if not cities:  # 没提城市
+    cities = _cities_in(content) or _state_cities(state)  # 先看原话，再看会话里的目的地
+    if not cities:  # 两边都没有城市
         _ask = ("您想查哪座城市的天气？告诉我城市名就行，"  # 问用户哪座城
                 "例如：「明天福州天气怎么样」。")  # 给个例子
         if stream is not None:  # 有事件流
@@ -61,35 +82,47 @@ async def try_weather_query(content: str, stream=None, intent=None) -> str | Non
             stream.push(make_event(ROLE_ASSISTANT, _fail_text))  # 推给前端
         return _fail_text  # 把这句话交回
 
-    # 看用户问的是哪天：说了日期就只给那天，没说就全给
+    # 看用户问的是哪天：说了日期就只给那天，没说就用行程窗口（状态里有出发日+天数时）
     asked_day = _parse_query_date(content) if (
         intent.date_word or _MONTH_DAY_RE.search(content)) else ""  # 没提日期就是空
     blocks: list[str] = []  # 每座城的天气块
     failed: list[str] = []  # 没查到的城市
-
-    # 几座城一起查（以前查完一座再查下一座，城市越多越慢），查完按城市原来的顺序一块块写
     picked_cities = cities[:_WEATHER_CITY_MAX]
-    # 几座城一起查，一座慢不会串行等
-    results = await asyncio.gather(*(_weather_casts(tool, c, "[weather] 查询失败（不编造）：") for c in picked_cities))
-    for city, casts in zip(picked_cities, results):  # 每座城配上结果
-        if not casts:              # 查失败了、或者接口返回的预报是空的，都算这座城没查到
-            failed.append(city)  # 记下这座城
-            continue  # 看下一座
-        note = ""  # 超出预报范围的说明，默认没有
-        if asked_day:  # 用户问了具体日期
-            picked = [c for c in casts if c.date == asked_day]  # 只留那一天
-            if picked:  # 有
-                casts = picked  # 就显示那一天
-            else:  # 没有
-                # 告诉用户超出范围
-                note = f"（**{asked_day}** 超出预报范围（仅支持未来 4 天），以下为近期天气）\n"
-        lines = [f"- {c.date}：白天{c.dayweather}，气温{c.nighttemp}~{c.daytemp}°C，"  # 每天一行：天气、气温、风力
-                 f"{c.daywind}风 {c.daypower} 级" for c in casts]  # 风向风力
-        block = note + f"**{city}** 天气（数据来源：高德天气）：\n" + "\n".join(lines)  # 拼成这座城的天气块
-        blocks.append(block)  # 存起来
-        if stream is not None:  # 有事件流
-            # 天气是一次查回来一整块的，整块推给前端就是"啪"一下出来；分成小段推，看起来才像在打字
-            await _push_rendered(stream, ("\n\n" if len(blocks) > 1 else "") + block)
+
+    # 没说具体日期、但会话里知道行程日期：按行程那几天给（"那几天天气怎么样"就是这种）
+    start, days = _trip_window(state)  # 行程窗口
+    window_parts = await _weather_blocks(picked_cities, start, days) if (start and not asked_day) else []  # 有窗口才按窗口查
+    if window_parts:  # 按行程窗口查到了
+        for city, block in window_parts:  # 每座城一块
+            text_block = f"**{city}** 天气（数据来源：高德天气）：\n{block}"  # 和下面的格式保持一致
+            blocks.append(text_block)  # 存起来
+            if stream is not None:  # 有事件流
+                await _push_rendered(stream, ("\n\n" if len(blocks) > 1 else "") + text_block)  # 按字速推给前端
+        got = {city for city, _ in window_parts}  # 查到的城市
+        failed = [c for c in picked_cities if c not in got]  # 其余算没查到
+    else:  # 没有行程窗口，或者窗口没查到：退回"未来几天"的查法
+        # 几座城一起查（以前查完一座再查下一座，城市越多越慢），查完按城市原来的顺序一块块写
+        # 几座城一起查，一座慢不会串行等
+        results = await asyncio.gather(*(_weather_casts(tool, c, "[weather] 查询失败（不编造）：") for c in picked_cities))
+        for city, casts in zip(picked_cities, results):  # 每座城配上结果
+            if not casts:              # 查失败了、或者接口返回的预报是空的，都算这座城没查到
+                failed.append(city)  # 记下这座城
+                continue  # 看下一座
+            note = ""  # 超出预报范围的说明，默认没有
+            if asked_day:  # 用户问了具体日期
+                picked = [c for c in casts if c.date == asked_day]  # 只留那一天
+                if picked:  # 有
+                    casts = picked  # 就显示那一天
+                else:  # 没有
+                    # 告诉用户超出范围
+                    note = f"（**{asked_day}** 超出预报范围（仅支持未来 4 天），以下为近期天气）\n"
+            lines = [f"- {c.date}：白天{c.dayweather}，气温{c.nighttemp}~{c.daytemp}°C，"  # 每天一行：天气、气温、风力
+                     f"{c.daywind}风 {c.daypower} 级" for c in casts]  # 风向风力
+            block = note + f"**{city}** 天气（数据来源：高德天气）：\n" + "\n".join(lines)  # 拼成这座城的天气块
+            blocks.append(block)  # 存起来
+            if stream is not None:  # 有事件流
+                # 天气是一次查回来一整块的，整块推给前端就是"啪"一下出来；分成小段推，看起来才像在打字
+                await _push_rendered(stream, ("\n\n" if len(blocks) > 1 else "") + block)
     if not blocks:  # 一个都没查到
         _fail_text = (f"抱歉，暂时没拿到 **{'、'.join(failed)}** 的天气数据，"  # 照实告诉用户
                       "请稍后再问，或换个更规范的城市名。")  # 给个办法
