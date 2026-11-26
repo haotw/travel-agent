@@ -19,6 +19,23 @@ load_dotenv()  # 模块一加载就读 .env
 # 启动时没连上的服务，隔这么多秒补连一次（见 MCPClientManager.get_tools）
 _RETRY_FAILED_SECONDS = 60
 
+
+def _real_node_first(path_value: str) -> str:  # 把真 node.exe 的目录提到 PATH 最前面
+    """Windows 上有些启动器（IDE、桌面端）会放一个 node.cmd 包装脚本在 PATH 前面，
+    它会把 process.argv 改写掉。npx 再用这个 node 启动 MCP 时，MCP 会以为多了参数直接退出。
+    这里找到第一个真正含 node.exe 的目录放最前面（排除 dsh 这类包装目录）。
+    """
+    if os.name != "nt":  # 非 Windows 不处理
+        return path_value
+    parts = [part for part in path_value.split(os.pathsep) if part]  # 拆 PATH
+    real = [part for part in parts
+            if "dsh" not in part.lower() and os.path.isfile(os.path.join(part, "node.exe"))]  # 真 node 目录
+    if not real:  # 没找到真 node 就原样返回
+        return path_value
+    head = real[0]  # 第一个真 node 目录
+    return os.pathsep.join([head] + [part for part in parts if part != head])  # 放最前面
+
+
 # 认出错误信息里的 key、token，日志里打码用
 _SECRET_IN_TEXT_RE = re.compile(r"(?i)((?:key|token|secret|authorization)[\"']?\s*[=:]\s*[\"']?(?:bearer\s+)?)[^\s&\"',}]+")
 
@@ -79,6 +96,10 @@ class MCPClientManager:  # MCP 客户端管理器：全进程一份
     # 环境变量（追加 PYTHONPATH）
     ENV_VARS = os.environ.copy()
     ENV_VARS["PYTHONPATH"] = PROJECT_ROOT + os.pathsep + ENV_VARS.get("PYTHONPATH", "")  # 子进程要 import app，所以把项目根放进 PYTHONPATH
+    # 子进程里 npx 会再调 node；PATH 前面如果是包装脚本（IDE/桌面端的 node.cmd），
+    # process.argv 会被改写，npx 启动的 MCP 会以为多了参数直接退出。
+    # 真 node 目录提到最前面，npx 里再调 node 就是真的 node.exe
+    ENV_VARS["PATH"] = _real_node_first(ENV_VARS.get("PATH", ""))
 
     # 服务器配置
     SERVER_CONFIGS = {
@@ -115,6 +136,7 @@ class MCPClientManager:  # MCP 客户端管理器：全进程一份
             "command": "cmd" if _WIN else "npx",
             "args": ["/c", "npx", "-y", "12306-mcp"] if _WIN else ["-y", "12306-mcp"],  # Windows 要 cmd /c npx；-y 表示不用确认直接跑
             "transport": "stdio",  # 通过标准输入输出通信
+            "env": ENV_VARS,  # 带上 PATH（真 node 在前，避免 npx 调到包装脚本）
         },  # 12306 配完了
         "VariFlight-Aviation": {  # 飞常准航班服务
             # key 放在地址里
