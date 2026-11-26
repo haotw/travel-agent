@@ -84,8 +84,9 @@ class MCPClientManager:  # MCP 客户端管理器：全进程一份
     SERVER_CONFIGS = {
         # ========== 自建服务（stdio） ==========
         "weather": {  # 键 weather，内容在下面
-            # 用 Python 解释器启动这个 MCP 服务
-            "command": "python",
+            # 用"正在运行本服务的解释器"启动这个 MCP 服务：以前写死 python，
+            # 从没激活虚拟环境的 shell 启动时，子进程会落到全局 Python 上，缺依赖直接退出
+            "command": sys.executable,
             # -m：按模块的方式运行一个 Python 文件
             # app.mcp_core.servers.weather_server：天气服务的模块路径
             # 对应的文件是 app/mcp_core/servers/weather_server.py
@@ -96,7 +97,7 @@ class MCPClientManager:  # MCP 客户端管理器：全进程一份
             "env": ENV_VARS,
         },  # 搜索服务配完了
         "search": {  # 自建的搜索服务
-            "command": "python",  # 同样用 python 启动
+            "command": sys.executable,  # 同上：用当前解释器，不依赖 PATH 里的 python
             "args": ["-m", "app.mcp_core.servers.search_server"],  # -m 方式运行，包路径才找得到
             "transport": "stdio",  # 通过标准输入输出通信
             "env": ENV_VARS,  # 带上环境变量
