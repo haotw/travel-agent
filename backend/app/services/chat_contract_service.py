@@ -14,6 +14,7 @@ from app.core.events import (  # 从 app.core.events 导入下面这些
 )  # 导入写完了
 from app.core.event_stream import EventStream  # 事件流
 from app.core.intent import detect_intent  # 词表意图：判断勾没勾自动确认
+from app.core.turn_trace import TurnTrace  # 节点级耗时
 from app.services.chat_stream_executor import execute_turn  # execute_turn：跑一轮：规划类的消息交给 Agent
 from app.services.direct_query import has_pending_ticket_query, try_direct_ticket_query  # 直查通道；has_pending 判断上一轮是否还在追问
 from app.services.turn_plan import TurnPlan, plan_turn  # 分流：这一轮走哪条通道（纯函数，可单测）
@@ -182,6 +183,7 @@ async def _produce(  # 定义异步函数 _produce：收 db、user_id、conversa
     started = time.perf_counter()  # 这一轮开始的时间
     channel = "unknown"  # 还没分流前先记 unknown
     outcome = "ok"  # 这一轮成没成
+    trace = TurnTrace()  # 节点级耗时
     try:  # 清单失败不能拖累整轮回复，单独兜着
         stream = _SkillUiRecorder(stream)  # 外面套一层，顺手记下这一轮推过的卡片
         # 1. 第一条消息拿来当会话标题
@@ -210,6 +212,7 @@ async def _produce(  # 定义异步函数 _produce：收 db、user_id、conversa
             stream.push(make_event(ROLE_ASSISTANT, "✈️ 正在为您规划行程，请稍候…\n"))  # 先回一句，让用户知道开始了
 
         # 读一次会话状态给路由当上下文（第一句话没有状态可读；读不到也不影响分流）
+        _t = time.perf_counter()  # 路由 + 读状态一起记
         router_state = None
         if not force_planning and form is None and len(hist_rows) > 1:
             router_state = await _load_router_state(conversation_id)
@@ -219,13 +222,16 @@ async def _produce(  # 定义异步函数 _produce：收 db、user_id、conversa
             force_planning=force_planning,  # 卡片续跑
             has_pending=has_pending_ticket_query(conversation_id),  # 上一轮直查还在等用户补信息
         )  # 分流写完了
+        trace.record("route", (time.perf_counter() - _t) * 1000)  # 分流耗时
         app_logger.info(f"[channel] {plan.channel} ← {plan.reason}")  # 这一轮为什么走这条路
         channel = plan.channel  # 记下来给指标用
 
         # 5. 直查/天气：代码答完就结束，不进状态机
         resolved_text = None  # 代码已经答好的文字（直查/天气）
         if plan.channel == "direct":  # 单查一趟车/一班机
+            _t = time.perf_counter()
             resolved_text = await try_direct_ticket_query(content, stream, conversation_id)  # 代码查 + 代码拼表
+            trace.record("direct", (time.perf_counter() - _t) * 1000)
             if resolved_text is None:  # 直查没接住（工具缺失、表格拼不出来）：退回按路由判
                 plan = await plan_turn(  # 跳过天气/直查门禁，直接问模型
                     content, history=history, state=router_state, form=form,
@@ -233,13 +239,17 @@ async def _produce(  # 定义异步函数 _produce：收 db、user_id、conversa
                 )
                 app_logger.info(f"[channel] {plan.channel} ← 直查未接住，改由 {plan.reason}")
         if resolved_text is None and plan.channel == "weather":  # 问天气
+            _t = time.perf_counter()
             resolved_text = await try_weather_query(  # 代码查高德，带上会话状态补城市/日期窗口
                 content, stream, intent=detect_intent(content), state=router_state,
             )
+            trace.record("weather", (time.perf_counter() - _t) * 1000)
             app_logger.info("[weather] 天气由代码直查通道回答，不进状态机")
 
         if resolved_text is None and plan.channel == "lookup":  # 问酒店/美食/景点
+            _t = time.perf_counter()
             resolved_text = await try_lookup_query(content, stream, state=router_state)  # 代码查网页搜索，带来源直出
+            trace.record("lookup", (time.perf_counter() - _t) * 1000)
             app_logger.info("[lookup] 单项信息查询由代码直出，不进状态机")
 
         # 6. 要做规划的话，先回一句"正在规划"，让用户知道在跑
@@ -270,26 +280,32 @@ async def _produce(  # 定义异步函数 _produce：收 db、user_id、conversa
             full_text, state_step, itinerary_ready, body = resolved_text, None, False, None  # 不动状态机，也不出行程
         elif plan.channel == "express":  # 能走快速通道
             from app.services.express_planning_service import run_express_planning  # run_express_planning：快速通道主流程：查数据 → 挑选 → 生成行程 → 算预算，返回
+            _t = time.perf_counter()
             full_text, body, express_sync = await run_express_planning(express_req, stream)  # 一次请求做完整份规划
+            trace.record("express", (time.perf_counter() - _t) * 1000)
             if full_text is None:  # 快速通道半路放弃（返回 None）
                 app_logger.info("[express] 极速模式未接管，回落状态机")  # 记一条日志：express 极速模式未接管
                 # 这一轮实际是状态机跑的，状态已经由它写好了。以前这里不清掉，后面的 sync_express_state 照样执行，
                 # 把状态改成"预算步 + 空行程 + 快速通道提取的需求"，状态机这一轮的结果被整份盖掉
                 express_req = None
+                _t = time.perf_counter()
                 full_text, state_step, itinerary_ready, body = await execute_turn(  # 交回状态机，照常跑一轮
                     # 传 user_id、conversation_id，参数 form
-                    user_id, conversation_id, content, True, stream, form=form
+                    user_id, conversation_id, content, True, stream, form=form, trace=trace
                 )  # execute_turn 的参数写完了
+                trace.record("agent", (time.perf_counter() - _t) * 1000)
             else:  # 快速通道成功了
                 # 快速通道一次就把行程做完了，和状态机里"交了新行程"是一回事
                 state_step, itinerary_ready = "budget_summarization", True
         else:  # 状态机（agent）或闲聊（chat）
             # 多城天数不够的提醒不在这里加了：以前只认表单、用户打字说的认不出；而且这时还不知道这一轮
             # 会停在哪一步。现在由执行器在目的地步按状态算（chat_stream_executor 后处理 3）
+            _t = time.perf_counter()
             full_text, state_step, itinerary_ready, body = await execute_turn(
                 # 传 user_id、conversation_id，参数 form
-                user_id, conversation_id, content, planning, stream, form=form
+                user_id, conversation_id, content, planning, stream, form=form, trace=trace
             )  # execute_turn 的参数写完了
+            trace.record("agent", (time.perf_counter() - _t) * 1000)
 
         # 9. 行程清单
         # 只有这一轮交了新行程才重新生成：full_text 就是代码刚拼好的行程全文，body 是逐日结构。
@@ -302,7 +318,9 @@ async def _produce(  # 定义异步函数 _produce：收 db、user_id、conversa
             }))  # stream.push 的参数写完了
             try:  # 清单失败不能拖累整轮回复，单独兜着
                 # 整理成清单存库，拿到清单 id
+                _t = time.perf_counter()
                 plan_id = await generate_plan(db, conversation_id, full_text or "", structure=body)
+                trace.record("plan_card", (time.perf_counter() - _t) * 1000)
                 stream.push(make_event(ROLE_ITINERARY, {  # 告诉前端生成好了，带上 id
                     # 这一行放：状态、id、message
                     "status": "success", "id": plan_id, "message": "行程清单已生成，点击查看！",
@@ -343,6 +361,7 @@ async def _produce(  # 定义异步函数 _produce：收 db、user_id、conversa
             "original": full_text,  # 全文
             "inference_steps": plan.reason,  # 这一轮为什么走这条通道（路由依据也在里面）
             "channel": plan.channel,  # 通道：direct/weather/express/agent/chat（指标和排查都用它）
+            "trace": trace.as_list(),  # 节点级耗时（路由/通道/模型/工具/清单）
         }  # 全文和判断依据放进 extra_info，排错和回放都用得上
         if stream.skill_ui:  # 这轮推过卡片
             extra["skill_ui"] = stream.skill_ui  # 存下来，刷新页面还能把卡片画回来
@@ -364,4 +383,5 @@ async def _produce(  # 定义异步函数 _produce：收 db、user_id、conversa
     finally:  # 不管成没成功都要收尾
         CHANNEL_TURNS.labels(channel, outcome).inc()  # 这一轮走了哪条通道、成没成
         CHANNEL_LATENCY.labels(channel).observe(time.perf_counter() - started)  # 端到端耗时
+        app_logger.info(f"[trace] {trace.summary()}")  # 最慢的几个节点，排查时先看这行
         stream.close()  # 不关流，接口的 async for 就永远等不到头

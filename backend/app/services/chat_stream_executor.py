@@ -12,6 +12,7 @@
 """
 
 import re
+import time  # time.perf_counter：节点级 trace 用
 
 from langchain_core.messages import HumanMessage  # 把用户这句话包成模型认的消息
 
@@ -91,20 +92,30 @@ def _scrub(raw: str) -> str:  # 清理模型回复里的协议标记和工具痕
     return out  # 交回干净的文字
 
 
-async def _collect_reply(agent, input_data: dict, config: dict) -> str:  # 跑完一整轮 Agent，只取最后一段正式回答
+async def _collect_reply(agent, input_data: dict, config: dict, trace=None) -> str:  # 跑完一整轮 Agent，只取最后一段正式回答
     """跑完一整轮 Agent，返回要给用户看的那段话（先不发给前端，等后处理完再一起发）
 
     一轮里模型往往会被调用好几次：调工具 → 拿到结果 → 再调工具 → …… → 最后一次才是正式回答。
-    中间那几次说的多是"我来查一下"，或者把上一次的话换个说法再说一遍，所以只取最后一次有文字的那段
+    中间那几次说的多是"我来查一下"，或者把上一次的话换个说法再说一遍，所以只取最后一次有文字的那段。
+    trace 给了就顺手记每次模型调用和每个工具的耗时（节点级 trace）。
     """
     replies: list[str] = []      # 每次模型调用说的话（原文，用到哪段才清理哪段）
     buf: list[str] = []          # 这一次调用目前收到的字
+    starts: dict[str, tuple[str, float]] = {}  # run_id → (节点名, 开始时间)
     async for event in agent.astream_events(input_data, config=config, version="v2"):  # 监听 Agent 这一轮的所有事件
+        etype = event.get("event")  # 这个事件是什么类型
+        run_id = event.get("run_id")  # 这次调用的 id
+        if etype in ("on_chat_model_start", "on_tool_start"):  # 开始：记下起点
+            name = "model" if etype == "on_chat_model_start" else f"tool:{event.get('name') or 'unknown'}"
+            starts[run_id] = (name, time.perf_counter())
+        elif etype in ("on_chat_model_end", "on_tool_end"):  # 结束：记一段耗时
+            item = starts.pop(run_id, None)
+            if item is not None and trace is not None:
+                trace.record(item[0], (time.perf_counter() - item[1]) * 1000)
         # 工具节点里如果有工具自己调模型（以前的知识库检索会改写问题、给结果排序；现在已经删了），
         # 那些字也会冒出来。按节点名跳过工具节点里的模型输出，那不是说给用户听的。现在没有这样的工具，留着当护栏
         if (event.get("metadata") or {}).get("langgraph_node") == "tools":
             continue  # 工具内部调模型的文字不算回复，跳过
-        etype = event.get("event")  # 这个事件是什么类型
         if etype == "on_chat_model_stream":  # 模型正在吐字
             content = getattr(event.get("data", {}).get("chunk"), "content", None)  # 取这一小段文字，取不到就是 None
             if content:  # 有内容才要
@@ -223,6 +234,7 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
         # 用户、会话、这句话、要不要规划、事件流
         user_id: str, conversation_id: str, content: str, planning: bool, stream: EventStream,
         form: dict | None = None,  # 规划表单，没有就是 None
+        trace=None,  # 节点级耗时（调用方传 TurnTrace，不传就不记）
 ) -> tuple[str, str | None, bool, list | None]:  # 返回正文、当前步骤、行程好没好、行程结构
     """跑一轮：规划类的消息交给 Agent，闲聊直接问模型
 
@@ -301,7 +313,7 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
 
         # 到这里表单重置、改天数和重选条件都已经落库，turn_step 才是本轮真正开始执行的步骤。
         _push_step_status(stream, turn_step, pre_snap.values or {})
-        text = await _collect_reply(agent, input_data, config)  # 状态都改好了，这才让 Agent 跑，整轮跑完只取最后一段
+        text = await _collect_reply(agent, input_data, config, trace=trace)  # 状态都改好了，这才让 Agent 跑，整轮跑完只取最后一段
 
         # 跑完这一轮，看看状态机现在什么样
         try:

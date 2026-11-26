@@ -35,6 +35,7 @@ def aggregate_channel_rows(  # 纯函数：给测试用，不碰数据库
     rows：每条是 (conversation_id, role, created_at, extra_info)，按会话、时间升序
     """
     buckets: dict[str, dict] = defaultdict(lambda: {"turns": 0, "latencies": [], "fallback": 0})  # 每通道
+    node_values: dict[str, list[float]] = defaultdict(list)  # 节点级耗时：节点名 → 毫秒列表
     last_user: dict[Any, datetime] = {}  # 每个会话最近一条用户消息的时间
     unlabeled = 0  # 没有 channel 的助手消息（旧数据）
     routed = 0  # 走了模型路由的轮次
@@ -61,6 +62,9 @@ def aggregate_channel_rows(  # 纯函数：给测试用，不碰数据库
             routed += 1
         if "[降级]" in steps:  # 路由失败降级
             bucket["fallback"] += 1
+        for span in extra.get("trace") or []:  # 节点级耗时
+            if isinstance(span, dict) and span.get("name") and isinstance(span.get("ms"), (int, float)):  # 结构正常
+                node_values[str(span["name"])].append(float(span["ms"]))  # 记到对应节点
 
     channels: dict[str, dict] = {}  # 输出
     for name in KNOWN_CHANNELS + ("other",):  # 按固定顺序
@@ -77,6 +81,14 @@ def aggregate_channel_rows(  # 纯函数：给测试用，不碰数据库
             "fallback": bucket["fallback"],  # 路由降级次数
         }
     total = sum(item["turns"] for item in channels.values())  # 总轮次
+    nodes = {  # 节点级汇总：按最大耗时排，先看最慢的
+        name: {
+            "count": len(values),  # 出现次数
+            "avg_ms": round(sum(values) / len(values), 1),  # 平均毫秒
+            "p95_ms": _percentile(values, 0.95),  # 95 分位毫秒
+        }
+        for name, values in sorted(node_values.items(), key=lambda kv: -max(kv[1]))
+    }
     return {
         "days": days,  # 窗口
         "turns": total,  # 总轮次
@@ -85,6 +97,7 @@ def aggregate_channel_rows(  # 纯函数：给测试用，不碰数据库
         "deterministic": max(0, total - routed),  # 确定性规则直接定的轮次（含门禁/V3/表单等）
         "fallback_rate": round(sum(item["fallback"] for item in channels.values()) / total, 4) if total else 0.0,
         "channels": channels,  # 分通道明细
+        "nodes": nodes,  # 节点级耗时（路由/通道/模型/工具/清单）
     }
 
 
