@@ -401,32 +401,50 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
             from app.capabilities.flight_multi_segment import flight_flow as _ff  # 航班的流程
             from app.capabilities.driving_multi_segment import driving_flow as _df  # 自驾的流程
 
-            # 有的城市没有机场（比如苏州），航班根本查不了，自动改成高铁
+            # 有的城市没有机场（比如苏州），航班根本查不了。
+            from app.capabilities.base.transport import is_mixed_transport, transport_mode_of
+
+            _mixed_modes = is_mixed_transport(_vals)
             _fallback_note = ""
-            # 要发航班卡片时，先查哪些城市没机场
-            _no_air = _ff.flight_unreachable_cities(_vals) if _ff.flight_card_mode(_vals) else []
-            if _no_air:  # 有没机场的城市
-                from app.services.transport_switch_service import switch_transport_mode  # 放函数里 import，避免循环导入
-                try:  # 写状态可能失败，先兜着
-                    _vals = await switch_transport_mode(agent, config, _vals, "train")  # 改成高铁，下面的循环就由高铁接手
-                    _fallback_note = (  # 告诉用户为什么改了
-                        # 原因
+            # 混合交通：按段判断不可达；单方式：整趟判断
+            _bad_legs = _ff.unreachable_flight_legs(_vals) if _mixed_modes else []
+            _no_air = [] if _mixed_modes else (
+                _ff.flight_unreachable_cities(_vals) if _ff.flight_card_mode(_vals) else []
+            )
+            if _bad_legs:  # 混合交通：只降级不可达的那几段，别的段保持原方式
+                from app.services.state_writer import write_state
+                _leg_modes = dict(_vals.get("leg_modes") or {})
+                for _leg in _bad_legs:
+                    _leg_modes[_leg] = "train"
+                try:
+                    await write_state(agent, config, {"leg_modes": _leg_modes})
+                    _vals = {**_vals, "leg_modes": _leg_modes}
+                    _fallback_note = (
+                        f"「{'、'.join(_bad_legs)}」暂无可直达航班数据（该城市无民用机场或机场码暂未收录），"
+                        f"已自动为这些段改查高铁，其他段保持原交通方式。"
+                    )
+                    app_logger.warning(f"✈️→🚄 混合交通部分航段不可查，只降级：{_bad_legs}")
+                    _push_step_status(stream, _TRANSPORT_STEP, _vals)
+                except Exception as exc:
+                    app_logger.warning(f"⚠️ 混合交通航段降级落库失败（本轮按航班继续）：{exc}")
+            elif _no_air:  # 单方式：保持原来的整趟降级
+                from app.services.transport_switch_service import switch_transport_mode
+                try:
+                    _vals = await switch_transport_mode(agent, config, _vals, "train")
+                    _fallback_note = (
                         f"「{'、'.join(_no_air)}」暂无可直达的航班数据（该城市无民用机场或机场码暂未收录），"
-                        f"已自动为您改查高铁；如仍希望乘机，可回复「换个目的地」重新挑选。"  # 还能怎么办
-                    )  # 提示语写完了
-                    app_logger.warning(  # 记一条
-                        # 哪些城市没机场
+                        f"已自动为您改查高铁；如仍希望乘机，可回复「换个目的地」重新挑选。"
+                    )
+                    app_logger.warning(
                         f"✈️→🚄 航班结构性不可查（无机场码城市：{_no_air}），已降级为高铁并交由高铁分支接管"
-                    )  # 日志写完了
+                    )
                     _push_step_status(stream, _TRANSPORT_STEP, _vals)
                 except Exception as exc:  # 写状态失败
-                    # 记一条，这一轮还按航班继续
                     app_logger.warning(f"⚠️ 航班降级高铁落库失败（本轮按航班分支继续）：{exc}")
 
             # 高铁、航班、自驾三种按这个顺序看。单方式时只处理第一种；
             # 混合交通（leg_modes 里不止一种）时每种方式各推一张卡片，用户逐张提交
-            from app.capabilities.base.transport import is_mixed_transport
-            _mixed_modes = is_mixed_transport(_vals)
+            _mixed_modes = is_mixed_transport(_vals)  # 降级后重算
             _card_texts: list[str] = []
             for _mode, _is_card, _auto, _emit, _lead in (
                     # 高铁：判断、代选、推卡、卡片上那句话，四个函数

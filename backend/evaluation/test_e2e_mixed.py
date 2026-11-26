@@ -52,13 +52,13 @@ def _state() -> dict:
     }
 
 
-async def _run() -> dict:
+async def _run(state: dict, name: str = "mixed") -> dict:
     patch_offline()
     from app.agents.handoffs.travel_agent import create_travel_agent
     from app.services.chat_stream_executor import execute_turn
 
-    conv = fresh_thread("mixed")
-    await seed(conv, _state())
+    conv = fresh_thread(name)
+    await seed(conv, state)
 
     stream = _CollectStream()
     error = ""
@@ -86,7 +86,7 @@ async def _run() -> dict:
 
 
 def test_mixed_transport_cards() -> None:
-    result = asyncio.run(_run())
+    result = asyncio.run(_run(_state()))
     passed = (
         not result["error"]
         and "train_multi_segment" in result["skills"]
@@ -105,3 +105,19 @@ def test_mixed_transport_cards() -> None:
     assert "flight_multi_segment" in result["skills"], result["skills"]
     assert result["current_step"] == "transport_planning", result["current_step"]
     assert (result["leg_modes"] or {}).get("北京→上海") == "flight", result["leg_modes"]
+
+
+def test_partial_flight_downgrade() -> None:
+    """混合交通里某段航班不可达（苏州没机场）：只降级那段，别的航班段保留"""
+    state = _state()
+    state["leg_modes"] = {"北京→上海": "flight", "上海→苏州": "flight"}
+
+    result = asyncio.run(_run(state, "mixed-partial"))
+    print(f"\n[partial] {result}")
+
+    assert not result["error"], result["error"]
+    # 苏州那段降级成高铁，北京→上海 仍然是航班
+    assert (result["leg_modes"] or {}).get("北京→上海") == "flight", result["leg_modes"]
+    assert (result["leg_modes"] or {}).get("上海→苏州") == "train", result["leg_modes"]
+    assert "flight_multi_segment" in result["skills"], result["skills"]
+    assert result["current_step"] == "transport_planning", result["current_step"]

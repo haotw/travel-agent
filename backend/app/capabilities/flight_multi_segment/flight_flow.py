@@ -73,6 +73,19 @@ def flight_unreachable_cities(state: dict) -> list[str]:  # 找出没机场的�
             if city not in _CITY_AIRPORT and city not in out:  # 没机场，也没记过
                 out.append(city)  # 记下来
     return out  # 交回没机场的城市
+
+
+def unreachable_flight_legs(state: dict) -> list[str]:
+    """返回航班段里不可达的段名（某一段两头有一头没机场）；混合交通时只降级这些段"""
+    from app.tools.mcp_parsers import _CITY_AIRPORT
+
+    return [
+        f"{leg.from_}→{leg.to}"
+        for leg in _legs_with_dates(state)
+        if not (leg.from_ in _CITY_AIRPORT and leg.to in _CITY_AIRPORT)
+    ]
+
+
 def _fmt_option(opt: Any) -> str:  # 把一个候选写成一行文字
     """把一班航班写成一行文字，比如 "CA1501 08:00-10:10 900元"，行程步直接拿来用
 
