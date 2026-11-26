@@ -97,6 +97,40 @@ def test_router_planning_false_is_chat():
     assert p.channel == "chat"
 
 
+# ===== V3：寒暄、中途短回答不再问模型 =====
+def test_smalltalk_skips_router():
+    p = _plan("你好呀", router=_forbidden_router)
+    assert p.channel == "chat"
+
+
+def test_thanks_skips_router():
+    p = _plan("谢谢你", router=_forbidden_router)
+    assert p.channel == "chat"
+
+
+def test_midflow_short_answer_skips_router():
+    # 已经在交通步，用户只回"高铁吧"：状态机上下文已经说明是延续
+    p = _plan("高铁吧", state={"current_step": "transport_planning"}, router=_forbidden_router)
+    assert p.channel == "agent"
+
+
+def test_midflow_confirm_skips_router():
+    p = _plan("好的", state={"current_step": "accommodation_planning"}, router=_forbidden_router)
+    assert p.channel == "agent"
+
+
+def test_midflow_long_question_still_uses_router():
+    # 长句可能是在问计划是否合理，不能一刀切当延续
+    p = _plan("帮我看看这个行程安排合理吗", state={"current_step": "itinerary_generation"}, router=_router(True))
+    assert p.channel == "agent"
+
+
+def test_requirement_step_short_answer_still_uses_router():
+    # 需求收集最前面还没有上下文，"杭州"是答目的地，仍要问模型
+    p = _plan("杭州", state={"current_step": "requirement_collection"}, router=_router(True))
+    assert p.channel == "agent"
+
+
 # ===== 路由降级（P0-1）=====
 def test_fallback_prefers_planning_for_trip_words():
     assert fallback_router_result("帮我规划杭州三日游", {}).is_itinerary_planning is True

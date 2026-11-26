@@ -93,6 +93,45 @@ def looks_like_lookup(content: str, intent: UserIntent) -> bool:  # 是不是在
     return bool(asks or cities)  # 有问法或有城市才算
 
 
+# 寒暄/致谢：不用问模型，直接走闲聊（省一次 5–10 秒的路由）
+_SMALLTALK_HEADS = ("谢谢你", "谢谢", "多谢", "感谢", "辛苦了", "你好呀", "你好", "您好", "在吗", "哈喽", "hello", "hi", "哈哈", "嗯嗯")
+
+
+def is_smalltalk(content: str) -> bool:  # 整句只是寒暄/致谢
+    """去掉致谢词和句尾语气词后什么都不剩，才算寒暄；"谢谢，那明天呢"不算"""
+    text = str(content or "").strip().rstrip("。！!…~～ ").lower()  # 去首尾空白和标点
+    if not text or len(text) > 12:  # 太长，多半在说事
+        return False
+    for head in _SMALLTALK_HEADS:  # 从长到短匹配
+        if text.startswith(head):  # 命中开头
+            rest = text[len(head):].strip("，,。！!…~～ 呀啊吧呢哦嘛啦呗")  # 去掉剩下的语气词
+            return not rest  # 什么都不剩才算纯寒暄
+    return False
+
+
+# 中途（已经在某个步骤里）的短回答，直接算规划的延续，不再问模型
+_MIDFLOW_MAX_CHARS = 12
+
+
+def is_midflow_continuation(content: str, state: Optional[dict], intent: UserIntent) -> bool:  # 是不是中途的延续回答
+    """会话已经走到某一步，用户这句又很短/是确认 → 多半在回答流程里的问题
+
+    "高铁吧""2个大人""杭州"这种，状态机上下文已经说明是延续；
+    以前每条都要等一次路由（5–10 秒，偶尔超时），这里直接判。
+    只在中途生效：需求收集第一步还是交给路由（那时没有上下文）。
+    """
+    if not state:  # 没有状态（第一句/读不到）
+        return False
+    step = str(state.get("current_step") or "")  # 现在在哪一步
+    if not step or step == "requirement_collection":  # 还在需求收集最前面
+        return False
+    if intent.is_confirm_reply:  # 确认语（"好的""确认一下"）
+        return True
+    if state.get("pending_destination"):  # 代码问过"加还是换"，这轮多半在回答
+        return True
+    return len(str(content or "").strip()) <= _MIDFLOW_MAX_CHARS  # 其余短句
+
+
 def preliminary_channel(
     content: str, intent: UserIntent, *, has_pending: bool = False,
 ) -> Optional[TurnPlan]:
@@ -147,8 +186,14 @@ async def plan_turn(
     intent = detect_intent(content)  # 词表意图：毫秒级
     if not skip_preliminary:
         prelim = preliminary_channel(content, intent, has_pending=has_pending)
-        if prelim is not None:  # 天气/直查：不用问模型
+        if prelim is not None:  # 天气/直查/lookup：不用问模型
             return prelim
+
+    if is_smalltalk(content):  # 寒暄/致谢：直接闲聊，没必要问模型
+        return TurnPlan("chat", "寒暄/致谢，直接走闲聊")
+
+    if is_midflow_continuation(content, state, intent):  # 中途的短回答/确认：按规划延续
+        return TurnPlan("agent", "会话已在中途，这句是短回答/确认，按规划延续处理（跳过路由）")
 
     if router is None:  # 没注入就用默认的（带超时和降级）
         from app.agents.routers.chat_router import chat_route_safe  # 放函数里 import，避免模块级循环

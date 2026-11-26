@@ -5,8 +5,12 @@
 - 这里走一遍真正的分流（services/turn_plan.plan_turn），断"最终走哪条通道"，
   并输出混淆矩阵——这就是"通道命中率"的来源。
 
+用例分两组：
+- router_cases：首轮/单句，不带状态；
+- midflow_cases：带 current_step，验证 V3（寒暄、中途短回答跳过路由）。
+
 跑法：uv run pytest evaluation/test_channel.py -s   （-s 才能看到混淆矩阵）
-注意：会调用真模型，约 2–3 分钟；天气/直查两条通道不打模型，直接命中。
+注意：会调用真模型，约 2–3 分钟；天气/直查/lookup/寒暄/中途短句不打模型。
 """
 import asyncio  # asyncio：跑异步分流
 import os  # os：Windows 事件循环
@@ -16,23 +20,41 @@ if os.name == "nt":
 
 from app.config import settings  # 记录被测模型
 from app.services.turn_plan import plan_turn  # 真正被测的分流
+from evaluation.midflow_cases import MIDFLOW_CASES  # 带会话状态的中途用例
 from evaluation.router_cases import CASES  # 带 channel 的用例
 
 CHANNELS = ["direct", "weather", "lookup", "express", "agent", "chat"]  # 混淆矩阵的行列
 
 
+def _cases() -> list[tuple[str, list[str] | None, dict | None, str, str]]:
+    """合并两组用例：(消息, 历史, 状态, 期望通道, 说明)"""
+    rows = [
+        (c.msg, c.history or None, None, c.channel, c.note)
+        for c in CASES if c.channel
+    ]
+    rows += [
+        (c.msg, None, c.state or None, c.channel, c.note)
+        for c in MIDFLOW_CASES if c.channel
+    ]
+    return rows
+
+
 def test_channel_accuracy():
     """逐条跑通道判定，打印混淆矩阵，任一错判即失败"""
-    cases = [c for c in CASES if c.channel]  # 只跑标了 channel 的用例
+    cases = _cases()  # 用例
     matrix = {expected: {actual: 0 for actual in CHANNELS} for expected in CHANNELS}  # 期望 × 实际
     wrong: list[str] = []  # 错判的明细
-    for case in cases:  # 一条条跑
-        plan = asyncio.run(plan_turn(case.msg, history=case.history or None, state=None))  # 真实分流
-        matrix[case.channel][plan.channel] += 1  # 记进矩阵
-        if plan.channel != case.channel:  # 判错了
-            wrong.append(f"「{case.note}」{case.msg!r}：期望 {case.channel}，实际 {plan.channel}（{plan.reason}）")
+    skipped_router = 0  # 没问模型就定了的条数（V3 的收益）
+    for msg, history, state, expected, note in cases:  # 一条条跑
+        plan = asyncio.run(plan_turn(msg, history=history, state=state))  # 真实分流
+        matrix[expected][plan.channel] += 1  # 记进矩阵
+        if not plan.reason.startswith("路由判为"):  # 没调模型，按确定性规则定的
+            skipped_router += 1
+        if plan.channel != expected:  # 判错了
+            wrong.append(f"「{note}」{msg!r}：期望 {expected}，实际 {plan.channel}（{plan.reason}）")
 
-    header = f"裁判模型: {settings.qwen_model_name} | 用例 {len(cases)} 条 | 命中 {len(cases) - len(wrong)}/{len(cases)}"
+    header = (f"裁判模型: {settings.qwen_model_name} | 用例 {len(cases)} 条 | "
+              f"命中 {len(cases) - len(wrong)}/{len(cases)} | 未调模型 {skipped_router} 条")
     widths = {c: 8 for c in CHANNELS}
     lines = [header, "期望\\实际".ljust(10) + "".join(c.ljust(widths[c]) for c in CHANNELS)]
     for expected in CHANNELS:  # 每行一个期望通道
