@@ -155,7 +155,10 @@ class TravelState(AgentState):  # 整张状态表：每个会话一份，存在 
 
     # ========== 用户选好的 ==========
     selected_destination: NotRequired[str]  # 选定的目的地
-    selected_transport: NotRequired[TransportType]  # 选定的交通方式
+    selected_transport: NotRequired[TransportType]  # 选定的交通方式（混合交通时是主方式，真实方式以 leg_modes 为准）
+    # 每一段用哪种交通方式：段名（"北京→上海"）→ train/flight/driving。
+    # 没写的段继承 transport_types[0]；为空表示整趟只用一种方式（原来的行为）
+    leg_modes: NotRequired[dict[str, str]]
     selected_accommodation_types: NotRequired[list[AccommodationType]]  # 选定的住宿类型
     selected_food_types: NotRequired[list[FoodType]]  # 选定的餐饮类型
     # 选好的每一段交通、每一城的酒店（给人看的文字）

@@ -13,7 +13,7 @@ from typing import Any, Optional  # 类型提示
 from app.capabilities.base import SignatureCache, get_agent_and_state, leg_signature, legs_with_dates
 from app.capabilities.base.transport import (  # 固定流程的几个函数
     # 查缓存、记选择、发卡片、看步骤
-    cached_payload, chosen_entries, commit_legs, fill_ledger, mode_requested, push_card, step_guard,
+    cached_payload, chosen_entries, commit_legs, fill_ledger, is_mixed_transport, legs_for_mode, mode_requested, push_card, step_guard,
 )  # 导入写完了
 from app.capabilities.flight_multi_segment.flight_agent_tool import (  # 查询和核对
     build_flight_multi_segment_payload,  # 查全部航段
@@ -41,17 +41,16 @@ def flight_mode_requested(state: dict) -> bool:  # 表单勾了航班，或者�
 
 
 def _legs_with_dates(state: dict) -> list[FlightLeg]:  # 把交通段转成航班的查询参数
-    """每一段和这一段哪天坐（日期怎么算见 base.legs_with_dates，这里只是包成 FlightLeg）"""
-    # 每段一个 FlightLeg
-    return [FlightLeg(from_=frm, to=to, travel_date=day) for frm, to, day in legs_with_dates(state)]
+    """只查属于航班的段；leg_modes 为空时等于原来的全部段"""
+    return [FlightLeg(from_=frm, to=to, travel_date=day) for frm, to, day in legs_for_mode(state, "flight")]
 
 
 def flight_card_mode(state: dict) -> bool:  # 要不要发航班卡片
-    """要不要发航班卡片：选了航班、没选高铁（高铁优先），而且至少有一段交通"""
+    """要不要发航班卡片：有航班段，而且（混合交通 或 没选高铁）"""
+    mixed = is_mixed_transport(state)  # 混合交通时各发各的卡片
     return (  # 三个条件都要满足
-        flight_mode_requested(state)  # 选了航班
-        # 高铁优先：两个都勾了，走高铁卡片
-        and not train_mode_requested(state)
+        flight_mode_requested(state)  # 有航班段
+        and (mixed or not train_mode_requested(state))  # 单方式时高铁优先
         and len(_legs_with_dates(state)) >= 1  # 至少有一段交通
     )  # 判断写完了
 

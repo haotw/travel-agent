@@ -13,7 +13,7 @@ from typing import Any, Optional  # 类型提示
 # 公共基座：缓存、取状态、算段号
 from app.capabilities.base import SignatureCache, get_agent_and_state, leg_signature, legs_with_dates
 from app.capabilities.base.transport import (  # 固定流程的几个函数
-    cached_payload, commit_legs, fill_ledger, mode_requested, push_card, step_guard,  # 查缓存、记选择、发卡片、看步骤
+    cached_payload, commit_legs, fill_ledger, is_mixed_transport, legs_for_mode, mode_requested, push_card, step_guard,
 )  # 导入写完了
 from app.capabilities.driving_multi_segment.driving_agent_tool import (  # 查询和核对
     build_driving_multi_segment_payload,  # 查全部交通段
@@ -41,22 +41,18 @@ def driving_mode_requested(state: dict) -> bool:  # 表单勾了自驾，或者�
 
 
 def _legs_with_dates(state: dict) -> list[DrivingLeg]:  # 把交通段转成自驾的查询参数
-    """每一段和这一段哪天走（日期怎么算见 base.legs_with_dates，这里只是包成 DrivingLeg）
-
-    自驾不看发车时刻，日期只是显示用；算不出来就空着
-    """
-    # 每段一个 DrivingLeg
-    return [DrivingLeg(from_=frm, to=to, travel_date=day) for frm, to, day in legs_with_dates(state)]
+    """只查属于自驾的段；leg_modes 为空时等于原来的全部段"""
+    return [DrivingLeg(from_=frm, to=to, travel_date=day) for frm, to, day in legs_for_mode(state, "driving")]
 
 
 def driving_card_mode(state: dict) -> bool:  # 要不要发自驾卡片
-    """要不要发自驾卡片：选了自驾、高铁和航班都没选（自驾排最后），而且至少有一段交通"""
+    """要不要发自驾卡片：有自驾段，而且（混合交通 或 高铁和航班都没选）"""
     from app.capabilities.flight_multi_segment.flight_flow import flight_mode_requested  # 放函数里 import，免得循环导入
     from app.capabilities.train_multi_segment.train_flow import train_mode_requested  # 放函数里 import
+    mixed = is_mixed_transport(state)  # 混合交通时各发各的卡片
     return (  # 条件都要满足
-        driving_mode_requested(state)  # 选了自驾
-        and not train_mode_requested(state)     # 顺序是 高铁 > 航班 > 自驾：高铁、航班都没勾才轮到自驾
-        and not flight_mode_requested(state)  # 航班也没选
+        driving_mode_requested(state)  # 有自驾段
+        and (mixed or (not train_mode_requested(state) and not flight_mode_requested(state)))
         and len(_legs_with_dates(state)) >= 1  # 至少有一段交通
     )  # 判断写完了
 

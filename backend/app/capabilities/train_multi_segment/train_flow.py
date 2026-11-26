@@ -15,7 +15,7 @@ import re
 from app.capabilities.base import SignatureCache, duration_to_minutes, get_agent_and_state, leg_signature, legs_with_dates
 from app.capabilities.base.transport import (  # 固定流程的几个函数
     # 查缓存、记选择、发卡片、看步骤
-    cached_payload, chosen_entries, commit_legs, fill_ledger, mode_requested, push_card, step_guard,
+    cached_payload, chosen_entries, commit_legs, fill_ledger, legs_for_mode, mode_requested, push_card, step_guard,
 )  # 导入写完了
 from app.capabilities.train_multi_segment.train_agent_tool import (  # 查询和核对
     build_train_multi_segment_payload,  # 查全部交通段
@@ -67,9 +67,8 @@ def multi_leg_train(state: dict) -> bool:  # 要不要发高铁卡片：走高�
 
 
 def _legs_with_dates(state: dict) -> list[TrainLeg]:  # 把交通段转成高铁的查询参数
-    """每一段和这一段哪天坐（日期怎么算见 base.legs_with_dates，这里只是包成 TrainLeg）"""
-    # 每段一个 TrainLeg
-    return [TrainLeg(from_=frm, to=to, travel_date=day) for frm, to, day in legs_with_dates(state)]
+    """只查属于高铁的段；leg_modes 为空时等于原来的全部段"""
+    return [TrainLeg(from_=frm, to=to, travel_date=day) for frm, to, day in legs_for_mode(state, "train")]
 
 
 def _fmt_option(opt: Any) -> str:  # 把一个候选写成一行文字

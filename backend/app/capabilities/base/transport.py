@@ -17,13 +17,69 @@ AFTER_TRANSPORT = {
 }  # 集合写完了
 
 
+# 每种方式的中文/英文说法，判断默认方式和某段方式时用
+_MODE_WORDS = {
+    "train": {"train", "高铁", "火车", "动车", "高铁/火车"},
+    "flight": {"flight", "航班", "飞机", "航班/飞机", "飞机/航班"},
+    "driving": {"driving", "自驾", "开车", "驾车", "自驾/开车"},
+}
+
+
+def default_transport_mode(state: dict) -> str:
+    """整趟的默认交通方式：没被 leg_modes 覆盖的段用它"""
+    picked = {str(v).strip() for v in ((state.get("user_requirement") or {}).get("transport_types") or [])}
+    for mode in ("train", "flight", "driving"):
+        if mode in picked or picked & _MODE_WORDS[mode]:
+            return mode
+    return str(state.get("selected_transport") or "train")
+
+
+def transport_mode_of(state: dict, leg: str) -> str:
+    """某一段用哪种方式：leg_modes 里写了就用它，没写继承默认"""
+    modes = state.get("leg_modes") or {}
+    return str(modes.get(leg) or default_transport_mode(state))
+
+
+def legs_for_mode(state: dict, mode: str) -> list[tuple[str, str, str]]:
+    """只保留属于某种方式的段（出发地, 到达地, 日期）；leg_modes 为空时等于原来的全部段"""
+    from app.capabilities.base.common import legs_with_dates
+
+    return [
+        (frm, to, day)
+        for frm, to, day in legs_with_dates(state)
+        if transport_mode_of(state, f"{frm}→{to}") == mode
+    ]
+
+
 def mode_requested(state: dict, mode: str, words: set[str]) -> bool:  # 有没有选这种交通：已选定，或表单勾了
-    """表单勾了这种交通方式（中文选项、英文枚举都认），或者状态里已经选定了它"""
+    """这种交通方式在这趟行程里有没有段要用到
+
+    leg_modes 有值时以它为准：某一段指定了这种方式就算 True；
+    每段都指定了、且没有这种方式，就算 False（不会被全局 transport_types 再命中）。
+    leg_modes 为空时走原来的逻辑：已选定、或表单勾了这种。
+    """
+    leg_modes = state.get("leg_modes") or {}
+    if leg_modes:
+        from app.core.trip_schedule import _expected_legs
+
+        legs = _expected_legs(state)
+        if any(transport_mode_of(state, leg) == mode for leg in legs):
+            return True
+        if legs and all(leg in leg_modes for leg in legs):
+            return False
     if state.get("selected_transport") == mode:  # 已经选定了这种
         return True  # 就是
     # 取表单勾的交通方式，整理成集合
     picked = {str(v).strip() for v in ((state.get("user_requirement") or {}).get("transport_types") or [])}
     return bool(picked & words)  # 和这种交通的说法有交集就算
+
+
+def is_mixed_transport(state: dict) -> bool:
+    """这趟是不是混合交通：实际用到的段里出现了不止一种方式（不是看 leg_modes 有几个值）"""
+    from app.core.trip_schedule import _expected_legs
+
+    modes = {transport_mode_of(state, leg) for leg in _expected_legs(state)}
+    return len(modes) > 1
 
 
 async def cached_payload(sig_cache, payload_cache, conversation_id: str, sig: str,  # 先查缓存，没有才真的去查
@@ -135,10 +191,35 @@ async def commit_legs(conversation_id: str, mode: str, ledger: Ledger, agent_con
     """
     agent, config = agent_config or (await get_agent_and_state(conversation_id))[:2]  # 有现成的 Agent 就用，否则新取
     from app.services.state_writer import write_state  # 统一入口：Ambiguous update 有兜底
+    current: dict = {}
+    if hasattr(agent, "aget_state"):  # 测试里的假 agent 没有这个方法，跳过合并
+        snap = await agent.aget_state(config)
+        current = dict(snap.values or {})
+    mixing = bool(current.get("leg_modes"))  # 已经在混合模式：合并，不能整份覆盖别的段
+    selections = dict(current.get("leg_selections") or {}) if mixing else {}
+    selections.update(ledger.selections)
+    prices = dict(current.get("leg_prices") or {}) if mixing else {}
+    prices.update(ledger.prices)
+    leg_modes = dict(current.get("leg_modes") or {})
+    for leg in ledger.selections:
+        leg_modes[leg] = mode
+    # 文字按段顺序重建，混合时不会丢别的段、也不会重复
+    texts = [f"{leg} {sel}" for leg, sel in selections.items()]
+    # selected_transport 记第一段的方式（主方式）；真实每段方式以 leg_modes 为准
+    first_leg = next(iter(selections), "")
+    main_mode = leg_modes.get(first_leg) or mode
+    # 所有段都提交完才推进到住宿步；混合交通要分几张卡片提交，没提交完就停在交通步
+    from app.core.trip_schedule import _expected_legs
+    if not current:  # 读不到状态（测试里的假 agent、异常）：按原来的行为直接推进
+        all_done = True
+    else:
+        expected = _expected_legs({**current, "leg_selections": selections})
+        all_done = bool(expected) and all(leg in selections for leg in expected)
     await write_state(agent, config, {  # 写进状态
-        "leg_selections": ledger.selections,  # 每段选了什么
-        "leg_prices": ledger.prices,  # 预算工具直接读这份数字，不用从展示文字里抠价格
-        "selected_transport": mode,  # 选定的交通方式
-        "selected_transport_legs": ledger.texts,  # 给后面拼正文用的文字
-        "current_step": "accommodation_planning",  # 进入住宿步
+        "leg_selections": selections,  # 每段选了什么
+        "leg_prices": prices,  # 预算工具直接读这份数字，不用从展示文字里抠价格
+        "selected_transport": main_mode,  # 选定的交通方式（主方式）
+        "leg_modes": leg_modes,  # 每段真实方式
+        "selected_transport_legs": texts,  # 给后面拼正文用的文字
+        "current_step": "accommodation_planning" if all_done else "transport_planning",
     })  # 状态更新写完了

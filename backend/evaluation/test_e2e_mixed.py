@@ -1,0 +1,107 @@
+"""混合交通的端到端测试：交通步应该同时推高铁和航班两张卡片
+
+场景：北京 → 上海 → 苏州 → 北京，默认高铁，只有「上海→苏州」改成航班。
+期望：
+1. 推两张卡片（train_multi_segment + flight_multi_segment）；
+2. 状态停在 transport_planning（还没提交，不能提前推进）；
+3. 用户的 leg_modes 被保留。
+
+数据用假 MCP（固定车次/航班），模型真调用。
+"""
+import asyncio
+import json
+from pathlib import Path
+
+from evaluation.e2e_harness import fresh_thread, patch_offline, seed
+
+OUT = Path(__file__).with_name("e2e_mixed_metrics.json")
+
+
+class _CollectStream:
+    def __init__(self) -> None:
+        self.events: list = []
+
+    def push(self, event) -> None:
+        self.events.append(event)
+
+
+def _state() -> dict:
+    return {
+        "current_step": "transport_planning",
+        "selected_destination": "上海、苏州",
+        "user_requirement": {
+            "departure_city": "北京",
+            "destination": "上海、苏州",
+            "departure_date": "2026-12-01",
+            "travel_days": 4,
+            "adult_count": 2,
+            "children_count": 0,
+            "budget_min": 2000,
+            "budget_max": 6000,
+            "budget_level": "comfort",
+            "travel_styles": ["culture"],
+            "special_needs": None,
+            "transport_types": ["train"],
+            "food_preferences": ["specialty"],
+            "accommodation_types": ["economy_hotel"],
+            "city_stays": [],
+        },
+        "auto_confirm": False,
+        # 北京→上海 改航班（两个城市都有机场），其余两段继承默认高铁
+        "leg_modes": {"北京→上海": "flight"},
+    }
+
+
+async def _run() -> dict:
+    patch_offline()
+    from app.agents.handoffs.travel_agent import create_travel_agent
+    from app.services.chat_stream_executor import execute_turn
+
+    conv = fresh_thread("mixed")
+    await seed(conv, _state())
+
+    stream = _CollectStream()
+    error = ""
+    try:
+        await asyncio.wait_for(
+            execute_turn("e2e-mixed", conv, "继续", True, stream),
+            timeout=300,
+        )
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"
+
+    skills = [
+        (event.get("content") or {}).get("skill_name")
+        for event in stream.events
+        if event.get("role") == "skill_ui"
+    ]
+    snap = await (await create_travel_agent()).aget_state({"configurable": {"thread_id": conv}})
+    values = dict(snap.values or {})
+    return {
+        "error": error,
+        "skills": skills,
+        "current_step": values.get("current_step"),
+        "leg_modes": values.get("leg_modes"),
+    }
+
+
+def test_mixed_transport_cards() -> None:
+    result = asyncio.run(_run())
+    passed = (
+        not result["error"]
+        and "train_multi_segment" in result["skills"]
+        and "flight_multi_segment" in result["skills"]
+        and result["current_step"] == "transport_planning"
+        and (result["leg_modes"] or {}).get("北京→上海") == "flight"
+    )
+    OUT.write_text(
+        json.dumps([{**result, "passed": passed}], ensure_ascii=False, indent=1),
+        encoding="utf-8",
+    )
+    print(f"\n[mixed] {result}")
+
+    assert not result["error"], result["error"]
+    assert "train_multi_segment" in result["skills"], result["skills"]
+    assert "flight_multi_segment" in result["skills"], result["skills"]
+    assert result["current_step"] == "transport_planning", result["current_step"]
+    assert (result["leg_modes"] or {}).get("北京→上海") == "flight", result["leg_modes"]

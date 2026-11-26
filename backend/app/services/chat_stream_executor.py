@@ -423,8 +423,11 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
                     # 记一条，这一轮还按航班继续
                     app_logger.warning(f"⚠️ 航班降级高铁落库失败（本轮按航班分支继续）：{exc}")
 
-            # 高铁、航班、自驾三种按这个顺序看，只走第一种对上的。三种流程完全一样（自动代选或发卡片），
-            # 只是用的包和说的话不同，所以列成一张表，循环里只写一份流程
+            # 高铁、航班、自驾三种按这个顺序看。单方式时只处理第一种；
+            # 混合交通（leg_modes 里不止一种）时每种方式各推一张卡片，用户逐张提交
+            from app.capabilities.base.transport import is_mixed_transport
+            _mixed_modes = is_mixed_transport(_vals)
+            _card_texts: list[str] = []
             for _mode, _is_card, _auto, _emit, _lead in (
                     # 高铁：判断、代选、推卡、卡片上那句话，四个函数
                     ("train", _tf.multi_leg_train, _tf.auto_select_train_legs, _tf.emit_train_skill_ui, _tf.build_lead_text),
@@ -433,10 +436,10 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
                     # 自驾：同样四个函数
                     ("driving", _df.driving_card_mode, _df.auto_select_driving, _df.emit_driving_skill_ui,
                      _df.build_lead_text)):  # 三种交通的表写完了
-                if not _is_card(_vals):  # 这一种没轮到
+                if not _is_card(_vals):  # 这一种没有段
                     continue  # 看下一种
                 _done_head, _gap_note, _empty_note, _switch_to = _CARD_TEXTS[_mode]  # 取这种交通的四句固定话
-                if _vals.get("auto_confirm"):  # 全程交给 AI
+                if _vals.get("auto_confirm") and not _mixed_modes:  # 全程交给 AI（混合交通先不支持自动代选）
                     _picked = await _auto(conversation_id, _vals)  # 代码按规则代选
                     if _picked:  # 都选好了
                         text = f"{_done_head}：\n" + "\n".join(f"- {t}" for t in _picked)  # 写进回复，每段一行
@@ -446,14 +449,18 @@ async def execute_turn(  # 跑一轮的入口：总调度调的就是它
                         # 它写的话没有依据，换成一句老实的说明
                         text = (f"⚠️ {_gap_note}，本轮先不确认交通。您可以稍后发送「重新查询」，"
                                 f"或直接回复{_switch_to}，我会按新的交通方式重新查询。")  # 文字接上一行（相邻字符串 Python 会自动拼起来）
-                else:  # 手动模式
+                else:  # 手动模式（混合交通也走这里）
                     _payload, _st = await _emit(stream, conversation_id, _vals)  # 查好候选并推卡片
                     if _st == "pushed":  # 卡片推出去了
                         text = _lead(_payload)  # 回复换成卡片上面那句话
                     elif _st == "empty":  # 每段都没车
                         text = (f"⚠️ {_empty_note}。您可以稍后发送「重新查询」，"  # 照实说，并告诉用户还能怎么办
                                 f"或直接回复{_switch_to}，我会立即按新的交通方式为您查询。")  # 提示语接上一行
-                break  # 只走第一种对上的，后面的不看了
+                _card_texts.append(text)
+                if not _mixed_modes:  # 单方式只处理第一种，后面的不看了
+                    break
+            if _card_texts:  # 混合时把每张卡片的话拼起来
+                text = "\n\n".join(_card_texts)
             # 前面改过交通方式的话，在开头说一声
             for _note in (_fallback_note, _switch_note):
                 if _note and _note not in text:  # 有这句话，还没写进回复
