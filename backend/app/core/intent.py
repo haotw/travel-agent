@@ -48,12 +48,37 @@ DATE_WORDS = frozenset(w for w, _ in DAY_OFFSET)  # 从上面那张表里只取�
 # 前端表单里"全程交给 AI"那个勾选项的固定文案（比对前先去掉空白）
 AUTO_CONFIRM_WORDS = ("全程交给AI自动确认", "无需逐步询问")
 
-# 确认语：整句去掉首尾空白和句末标点后，正好是下面某个词才算。"好的，换成G2吧"不算确认
+# 确认语：整句去掉语气词和标点后由确认词组成才算。"好的，换成G2吧"不算确认
 CONFIRM_WORDS = frozenset({
     "满意", "可以", "确认", "确定", "对的", "对", "是的", "是", "嗯",  # 单独说这些词才算确认，"选第二个吧"不算
     "好的", "好", "好嘞", "行", "中", "没问题", "就这样", "就这个", "OK", "ok", "Ok",  # 口语确认也算：好的、行、OK
 })  # 确认词表写完了
 CONFIRM_TAIL = "。！!…,.，、"  # 确认语后面可能跟的标点，比对之前先去掉
+
+# 句尾常见的语气词：不去掉的话，"好的就这样吧""可以啊"永远匹配不上确认词
+_CONFIRM_TRAIL_CHARS = CONFIRM_TAIL + "吧呀啊呢嘛啦哦哈嘞呗"
+# 句子里有这些词，说明用户还要改，不是纯确认（"确认换酒店""别去上海"都不算）
+_CONFIRM_MODIFY_HINTS = ("换", "改", "不要", "不用", "取消", "除了", "另一个", "不坐", "不去", "别去", "别选", "别住")
+# 一句话由这些词（可以重复）组成，才算纯确认。用 fullmatch，避免"可以吗"这种疑问被误判
+_CONFIRM_TOKEN = (r"(?:确认|确定|可以|没问题|就这样|就这个|这个|满意|对的|对|好的|好|行|中|嗯|ok|是)")
+_CONFIRM_SENTENCE_RE = re.compile(rf"^(?:{_CONFIRM_TOKEN})+$", re.I)
+
+
+def _is_confirm_reply(raw: str) -> bool:  # 整句是不是一句纯确认
+    """去掉句尾语气词和标点后，整句由确认词组成才算
+
+    以前的判断是"整句等于词表里的某个词"：用户说"好的就这样吧""行吧""确认一下"都不算，
+    手动模式下明明确认了却放行不了推进工具。现在允许语气词、允许"确认一下"，
+    但带修改要求的（"换成G2吧"）仍然不算。
+    """
+    core = raw.strip().rstrip(_CONFIRM_TRAIL_CHARS).strip()  # 去掉首尾空白和句尾语气词/标点
+    core = re.sub(r"一下$", "", core).strip()  # "确认一下"等同于"确认"
+    compact = re.sub(r"[\s，,、。！!…~～]+", "", core)  # 去掉中间的逗号、空格
+    if not compact:  # 空的
+        return False  # 不算
+    if any(hint in compact for hint in _CONFIRM_MODIFY_HINTS):  # 还要改东西
+        return False  # 不是纯确认
+    return compact in CONFIRM_WORDS or bool(_CONFIRM_SENTENCE_RE.fullmatch(compact))  # 词表命中，或整句都是确认词
 
 # 回退意图：phrases 里的说法出现一个就算；pairs 是左边一组词和右边一组词同时出现才算
 BACK_INTENT = {
@@ -120,7 +145,6 @@ def detect_intent(text: str) -> UserIntent:  # 扫一遍词表，把一句话变
     """把一句话扫一遍，返回意图结果。纯字符串比对，不调模型"""
     raw = str(text or "")  # 防止传进来 None，统一成字符串
     flat = "".join(raw.split())          # 去掉所有空白，比对表单文案用
-    core = raw.strip().rstrip(CONFIRM_TAIL).rstrip()  # 去掉首尾空白和句尾标点，留下干净的句子比对确认语
     back = {}  # 下面算每一种回退有没有被提到
     for key, cfg in BACK_INTENT.items():  # 目的地、交通、需求三种回退挨个算
         # 单独的说法命中就算；不然要"动作词 + 对象词"同时出现
@@ -130,7 +154,7 @@ def detect_intent(text: str) -> UserIntent:  # 扫一遍词表，把一句话变
     return UserIntent(  # 把所有判断结果打包返回
         text=raw,  # 原话存着
         auto_confirm=_hit(flat, AUTO_CONFIRM_WORDS),  # 表单文案比对：用去掉空白的版本，多个空格也认
-        is_confirm_reply=core in CONFIRM_WORDS,  # 必须整句就是确认词，不能只是包含
+        is_confirm_reply=_is_confirm_reply(raw),  # 必须整句都是确认词，带修改要求的不算
         train_object=_hit(raw, TRAIN_OBJECTS),  # 有没有提到车票
         flight_object=_hit(raw, FLIGHT_OBJECTS),  # 有没有提到航班
         query_verb=_hit(raw, QUERY_VERBS),  # 有没有查询动词
