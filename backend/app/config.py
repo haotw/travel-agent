@@ -80,7 +80,16 @@ class Settings(BaseSettings):  # 定义配置类 Settings，字段从 .env 自�
     deepseek_model_name: str = Field(  # 对应 .env 的 DEEPSEEK_MODEL_NAME
         default="deepseek-v4-flash",  # 默认值：「deepseek-v4-fl…」
         alias="DEEPSEEK_MODEL_NAME"  # 对应外部的名字：「DEEPSEEK_MODEL…」
-    )  # Field 的参数写完了
+    )
+
+    # ============== 评测/质检裁判（独立配额） ==============
+    # 在线质检（quality_check_service）和离线评测（evaluation/）都用这一组。
+    # 单独配是为了：① 裁判和主对话（千问）不同模型族，减少"自己评自己"的相关偏差；
+    # ② 走 DeepSeek 的配额，不跟学校端点的规划请求抢并发（以前质检一跑 90 秒，下一轮对话就慢）。
+    # 三个都不填时：地址用 DeepSeek 的、key 复用 DEEP_SEEK_API_KEY、模型用下面的默认值
+    eval_model_name: str = Field(default="deepseek-flash", alias="EVAL_MODEL_NAME")  # 裁判用哪个模型
+    eval_base_url: str = Field(default="https://api.deepseek.com", alias="EVAL_BASE_URL")  # 裁判的接口地址
+    eval_api_key: str = Field(default="", alias="EVAL_API_KEY")  # 裁判的 key；留空复用 DeepSeek 的
 
     # pydantic-settings 的元配置
     model_config = SettingsConfigDict(
@@ -97,6 +106,16 @@ class Settings(BaseSettings):  # 定义配置类 Settings，字段从 .env 自�
             f"postgresql://{self.postgres_user}:{self.postgres_password}"  # 一项：拼好的文字「postgres…」
             f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"  # 文字接上一行（相邻字符串 Python 会自动拼起来）
         )  # 括号收尾
+
+    @property
+    def eval_key(self) -> str:  # 裁判用的 key
+        """裁判的 key：没单独配就复用 DeepSeek 的（DEEP_SEEK_API_KEY）"""
+        return self.eval_api_key or self.deepseek_api_key  # 单独配了用自己的，否则复用
+
+    @property
+    def eval_base(self) -> str:  # 裁判用的接口地址
+        """裁判的接口地址：EVAL_BASE_URL 填了用自己的，没填用 DeepSeek 的"""
+        return self.eval_base_url or self.deepseek_base_url  # 空字符串才回退
 
 @lru_cache  # 缓存结果，整个进程只算一次
 def get_settings() -> Settings:  # 定义函数 get_settings：不用传参，返回 Settings

@@ -1,6 +1,7 @@
 """模型工厂：项目里要用聊天模型的地方都从这里拿
 - get_qwen_llm(): 主对话模型（千问）
 - get_deepseek_llm(): 辅助模型（压缩长回复；行程清单已经不用它提炼了）
+- get_eval_llm(): 评测/质检裁判（默认 DeepSeek，走独立配额）
 """
 from langchain_openai import ChatOpenAI  # 走 OpenAI 兼容协议的客户端，千问和 DeepSeek 都能用
 from app.config import settings  # 模型名、地址、key 都从配置里拿，这里不写死
@@ -43,3 +44,39 @@ def get_deepseek_llm() -> ChatOpenAI:  # DeepSeek 客户端：只干压缩摘要
         temperature=0.3,  # 温度调低一点，摘要要稳，不用发挥
         streaming=False,  # 摘要整段拿就行，不用流式
     )  # DeepSeek 的参数配完了
+
+
+def get_eval_llm(
+    *,
+    temperature: float = 0.0,
+    model_name: str | None = None,
+) -> ChatOpenAI:  # 评测/质检的裁判，默认走 DeepSeek 独立配额
+    """获取评测裁判模型（在线质检 + evaluation/ 离线评测共用）
+
+    为什么单独一个入口，不复用 get_qwen_llm：
+    1. 裁判和主对话同属千问族时，等于"自己评自己"，偏差会被系统性低估；
+    2. 质检一跑 90 秒、三项分数串行打分，跟学校的规划请求抢同一个端点的并发，
+       用户这一轮规划慢，下一轮追问也被拖慢。走 DeepSeek 的配额就不抢了。
+
+    参数：
+    - temperature: 裁判温度，默认 0（同一份行程每次打分一样）
+    - model_name: 临时换裁判模型；不传就用 EVAL_MODEL_NAME（默认 deepseek-flash）
+
+    返回：
+    - 配好 base_url / api_key 的 ChatOpenAI 实例；没配 key 时直接报错，
+      不要等到后台任务里才 401（那会被 run_quality_check 的 try 吞掉，看起来像"质检没跑"）
+    """
+    api_key = settings.eval_key  # 裁判的 key：EVAL_API_KEY，没配就复用 DEEP_SEEK_API_KEY
+    if not api_key:  # 一个都没有
+        raise RuntimeError(
+            "质检/评测裁判缺少 API key：请在 .env 里配置 DEEP_SEEK_API_KEY"
+            "（或单独配 EVAL_API_KEY），然后重启服务"
+        )  # 启动期/评测期就报清楚，别等到调用时才 401
+    return ChatOpenAI(  # 和千问一样走 OpenAI 兼容协议
+        model=model_name or settings.eval_model_name,  # 裁判模型名
+        base_url=settings.eval_base,  # 裁判的接口地址
+        api_key=api_key,  # 裁判的 key
+        temperature=temperature,  # 默认 0，打分要稳定
+        max_tokens=2048,  # 裁判只输出分数和理由，不需要长文
+        streaming=False,  # 裁判整段拿就行
+    )  # 裁判的参数配完了

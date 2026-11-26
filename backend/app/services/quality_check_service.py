@@ -1,8 +1,11 @@
 """行程质量的在线质检
 
-把 evaluation/ 里的评测核心（Qwen 当裁判 + 三项 GEval 打分）搬成一个业务服务，两个地方用：
+把 evaluation/ 里的评测核心（裁判模型 + 三项 GEval 打分）搬成一个业务服务，两个地方用：
 1. 清单存好以后在后台打分（本文件的 run_quality_check）；
 2. evaluation/ 里的离线评测集也用它（评测依赖业务服务，不反过来）。
+
+裁判默认走 DeepSeek（EVAL_MODEL_NAME，默认 deepseek-flash），不跟主对话的千问抢端点，
+也避免"自己评自己"的同族偏差。想换裁判模型改 .env 即可，不用动代码。
 
 三项打分标准，都是从以前出过的问题里总结的：
 - 完整性（行程正文被删减规则删没了）
@@ -16,24 +19,26 @@ from deepeval.test_case import LLMTestCase, LLMTestCaseParams  # 评测用例和
 from langchain_core.messages import BaseMessage  # 消息基类，给类型提示用
 
 from app.config import settings  # 模型名和 key 从配置里拿
-from app.utils.llm_factory import get_qwen_llm  # 裁判也必须走学校的 OpenAI 兼容地址
+from app.utils.llm_factory import get_eval_llm  # 裁判走独立配额（默认 DeepSeek）
 from app.utils.logger import app_logger  # 全项目共用的日志对象
 from deepeval.models import DeepEvalBaseLLM  # 自定义裁判要继承它
 
 
-class QwenJudge(DeepEvalBaseLLM):  # 把千问包成 DeepEval 能用的裁判
-    """用千问当 GEval 的裁判（项目里没有 OpenAI 的 key，替掉默认的 gpt-4o）"""
+class EvalJudge(DeepEvalBaseLLM):  # 把裁判模型包成 DeepEval 能用的裁判
+    """用独立模型当 GEval 的裁判（项目里没有 OpenAI 的 key，替掉默认的 gpt-4o）
+
+    默认用 EVAL_MODEL_NAME（deepseek-flash）；地址和 key 见 config.eval_base / eval_key
+    """
 
     def __init__(self, model_name: str | None = None):  # 构造方法，模型名可以指定
-        """默认用配置里的千问模型"""
-        self._model_name = model_name or settings.qwen_model_name  # 没传就用配置里的模型
+        """默认用配置里的裁判模型"""
+        self._model_name = model_name or settings.eval_model_name  # 没传就用配置里的模型
         super().__init__()  # 基类初始化时会自己调 self.model = self.load_model()
 
     def load_model(self):  # DeepEval 要用时调这里取模型
         """建裁判用的模型（基类初始化时会调它）"""
         # 裁判温度设成 0：同一份行程每次打分一样
-        return get_qwen_llm(
-            streaming=False,
+        return get_eval_llm(
             temperature=0,
             model_name=self._model_name,
         )
@@ -50,8 +55,11 @@ class QwenJudge(DeepEvalBaseLLM):  # 把千问包成 DeepEval 能用的裁判
 
     def get_model_name(self) -> str:  # 裁判的名字，显示在结果里
         """日志和报告里显示的裁判名字"""
-        return f"qwen-judge({self._model_name})"  # 带上模型名
+        return f"eval-judge({self._model_name})"  # 带上模型名
     # 注意不要重写 model 属性：基类 __init__ 里会执行 self.model = load_model()
+
+
+QwenJudge = EvalJudge  # 旧名字保留：以前叫 QwenJudge，外部有引用时不至于 import 失败
 
 
 # 给裁判看的：INPUT 是需求清单，ACTUAL_OUTPUT 是行程正文
@@ -77,7 +85,7 @@ def build_itinerary_metrics(threshold: float = 0.5, require_budget: bool = True)
     - True（默认）：材料是模型输出的 Markdown 正文，带预算表，要认真查预算是否完整（离线评测用）
     - False：材料是 plan_to_text 转出来的清单，没有预算，这一条不适用，不扣分（在线质检用）
     """
-    judge = QwenJudge()  # 每次都新建，免得 DeepEval 内部状态互相影响
+    judge = EvalJudge()  # 每次都新建，免得 DeepEval 内部状态互相影响
     # 时段要和代码拼出来的正文对上：_render_itinerary_body 拼的是
     # 上午 / 中午 / 下午 / 晚上四个时段，加每天的小贴士。以前的判据只写了三个时段，
     # 和实际内容对不上；最后一天返程之后的时段是空的（人已经走了），不能因为这个判成不完整

@@ -1,12 +1,13 @@
 """行程质量评测入口
 
 跑法：uv run pytest evaluation/test_itinerary.py -v
-（每条样本 × 3 个 GEval 维度，当前 6 条样本 = 18 次 LLM 裁判调用，Qwen 温度 0，约 2 分钟）
+（每条样本 × 3 个 GEval 维度，当前 6 条样本 = 18 次 LLM 裁判调用，裁判温度 0，约 2 分钟）
 
 双模式断言：
 - 正样本（positive=True）：三维度分数全部 ≥ 阈值（行程质量合格）；
 - 反样本（positive=False）：至少一个维度分数 < 阈值（裁判能识别出质量问题）。
-裁判用的也是 Qwen（温度 0），既评行程也校验裁判本身的判别力。
+裁判走 EVAL_MODEL_NAME（默认 deepseek-flash，和主对话的千问不同族），既评行程也校验裁判本身的判别力。
+换裁判模型后，正/反样本的分数分布会变，建议先跑一遍确认阈值 0.5 仍然合适。
 """
 import asyncio  # asyncio：换事件循环
 import os  # os：判断操作系统
