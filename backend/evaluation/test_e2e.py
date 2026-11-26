@@ -104,7 +104,11 @@ def soft_scores(case: dict, result: dict) -> dict[str, float]:
     # 端到端拿的是渲染后的 Markdown 正文（带预算表），所以 require_budget=True
     scores: dict[str, float] = {}
     for metric in build_itinerary_metrics(threshold=0.5, require_budget=True):
-        metric.measure(test_case)
+        try:
+            metric.measure(test_case)
+        except Exception as exc:  # 裁判偶发返回空/超时，重试一次再判失败
+            print(f"  [裁判重试] {metric.name}: {type(exc).__name__}: {exc}")
+            metric.measure(test_case)
         scores[metric.name] = round(float(metric.score), 4)
     return scores
 
