@@ -109,4 +109,17 @@ REPLAN_CASES: list[dict] = [
             "accommodation_max_price_below": True,
         },
     },
+    {
+        "id": "replan_days_change",
+        "note": "预算步：天数从 5 改成 4",
+        "user": "改成 4 天吧",
+        "state": _booked_state("budget_summarization"),
+        # 期望：天数改了，日期变了对不上，车次/酒店/行程/预算作废，但交通方式保留
+        "expect": {
+            "current_step": "transport_planning",
+            "travel_days": 4,
+            "keep": ["selected_destination", "selected_transport", "user_requirement"],
+            "cleared": ["selected_transport_legs", "selected_hotels", "itinerary_body", "budget"],
+        },
+    },
 ]

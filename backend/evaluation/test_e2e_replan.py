@@ -2,12 +2,13 @@
 
 跑法（在 backend 目录）：
     python -m pytest evaluation/test_e2e_replan.py -q
-    python -m pytest evaluation/test_e2e_replan.py -q -k replan_hotel_cheaper
+    REPLAN_ONLY=replan_hotel_cheaper python -m pytest evaluation/test_e2e_replan.py -q
 
 和 test_e2e.py 的区别：
 - 那边 seed 到行程步，让模型生成行程，打分；
 - 这边 seed 到已确认状态，发一句改需求的话，检查：
   current_step 对不对、新条件写没写、该清的清没清、该留的留没留。
+另外多一条「重复提交同一张高铁卡片」，检查第二次不重复推进。
 """
 from __future__ import annotations
 
@@ -69,15 +70,6 @@ async def run_replan_case(case: dict, timeout: float = 600.0) -> dict:
     }
 
 
-def _had_skill(events: list, name: str) -> bool:
-    """这一轮有没有推某种卡片"""
-    return any(
-        event.get("role") == "skill_ui"
-        and (event.get("content") or {}).get("skill_name") == name
-        for event in events
-    )
-
-
 def hard_checks(case: dict, result: dict) -> dict[str, bool]:
     """按用例里写的 expect 逐项检查"""
     expect = case["expect"]
@@ -89,6 +81,9 @@ def hard_checks(case: dict, result: dict) -> dict[str, bool]:
 
     if "transport_types" in expect:
         checks["transport_types"] = list(req.get("transport_types") or []) == expect["transport_types"]
+
+    if "travel_days" in expect:
+        checks["travel_days"] = int(req.get("travel_days") or 0) == expect["travel_days"]
 
     for name in expect.get("keep", []):
         checks[f"keep_{name}"] = values.get(name) not in (None, "", [], {})
@@ -107,26 +102,122 @@ def hard_checks(case: dict, result: dict) -> dict[str, bool]:
     return checks
 
 
-@pytest.mark.parametrize("case", REPLAN_CASES, ids=[c["id"] for c in REPLAN_CASES])
-def test_e2e_replan(case: dict) -> None:
-    result = asyncio.run(run_replan_case(case))
-    hard = hard_checks(case, result)
-    passed = all(hard.values())
+async def _duplicate_submit_check() -> dict:
+    """同一张高铁卡片提交两次：第二次不能重复推进"""
+    patch_offline()
+    from app.agents.handoffs.travel_agent import create_travel_agent
+    from app.capabilities.train_multi_segment.train_agent_tool import get_cached_payload
+    from app.capabilities.train_multi_segment.train_flow import apply_train_selection, emit_train_skill_ui
+    from app.capabilities.train_multi_segment.train_skill_schema import TrainSubmitPayload
+    from evaluation.e2e_replan_cases import _booked_state
 
-    RESULTS.append({
-        "id": case["id"],
-        "note": case["note"],
-        "passed": passed,
-        "error": result["error"],
-        "hard": hard,
-        "step": result["step"],
-        "text_head": (result["text"] or "")[:300],
-    })
-    write_metrics()
-    print(f"\n[{case['id']}] hard={hard}")
+    conv = fresh_thread("dup-train")
+    state = _booked_state("transport_planning")
+    # 清掉已选，变成「卡片刚发出去、等提交」的状态
+    state["selected_transport_legs"] = []
+    state["leg_selections"] = {}
+    state["leg_prices"] = {}
+    await seed(conv, state)
 
-    assert not result["error"], f"{case['id']} 运行报错：{result['error']}"
-    assert passed, f"{case['id']} 校验未过：{hard}"
+    stream = _CollectStream()
+    _payload, status = await emit_train_skill_ui(stream, conv, state)
+    cached = get_cached_payload(conv)
+    if status != "pushed" or cached is None:
+        return {"skipped": True, "status": status}
+
+    segs = [
+        {"segment_id": seg.segment_id, "option_id": seg.train_list[0].option_id}
+        for seg in cached.segments
+        if seg.train_list
+    ]
+    if len(segs) != len(cached.segments):  # 有段没车，提交会 INCOMPLETE，测不了幂等
+        return {"skipped": True, "status": "some segment has no train"}
+
+    payload = TrainSubmitPayload.model_validate({"segments": segs})
+
+    async def read_step() -> str | None:
+        snap = await (await create_travel_agent()).aget_state({"configurable": {"thread_id": conv}})
+        return (snap.values or {}).get("current_step")
+
+    first = await apply_train_selection(conv, payload)
+    step1 = await read_step()
+    second = await apply_train_selection(conv, payload)
+    step2 = await read_step()
+
+    return {
+        "skipped": False,
+        "first_ok": first.ok,
+        "first_step": step1,
+        "second_ok": second.ok,
+        "second_code": second.code,
+        "second_step": step2,
+        # 第一次推进到住宿步；第二次只能停在同一处，不能又推进一次
+        "advance_once": step1 == "accommodation_planning" and step2 == step1,
+    }
+
+
+async def _run_all() -> tuple[list[tuple[dict, dict]], dict]:
+    """所有用例共享一个事件循环
+
+    每条 asyncio.run 都新建循环时，InMemorySaver / httpx client 会绑在旧循环上，
+    连续跑几条后 await 就卡住（CPU 几乎不动、也没有网络连接）。
+    想只跑一条时设 REPLAN_ONLY=<用例 id>。
+    """
+    only = os.environ.get("REPLAN_ONLY")
+    pairs: list[tuple[dict, dict]] = []
+    for case in REPLAN_CASES:
+        if only and case["id"] != only:
+            continue
+        pairs.append((case, await run_replan_case(case)))
+    duplicate = {} if only else await _duplicate_submit_check()
+    return pairs, duplicate
+
+
+def test_e2e_replan() -> None:
+    pairs, duplicate = asyncio.run(_run_all())
+    assert pairs, "REPLAN_ONLY 没匹配到任何用例"
+
+    failures: list[str] = []
+    for case, result in pairs:
+        hard = hard_checks(case, result)
+        passed = all(hard.values())
+
+        RESULTS.append({
+            "id": case["id"],
+            "note": case["note"],
+            "passed": passed,
+            "error": result["error"],
+            "hard": hard,
+            "step": result["step"],
+            "text_head": (result["text"] or "")[:300],
+        })
+        write_metrics()
+        print(f"\n[{case['id']}] hard={hard}")
+
+        if result["error"]:
+            failures.append(f"{case['id']} 运行报错：{result['error']}")
+        elif not passed:
+            failures.append(f"{case['id']} 校验未过：{hard}")
+
+    if duplicate and not duplicate.get("skipped"):
+        passed = bool(duplicate.get("advance_once"))
+        RESULTS.append({
+            "id": "duplicate_train_submit",
+            "note": "同一张高铁卡片提交两次",
+            "passed": passed,
+            "error": "",
+            "hard": {"advance_once": passed},
+            "step": duplicate.get("second_step"),
+            "text_head": "",
+        })
+        write_metrics()
+        print(f"\n[duplicate_train_submit] {duplicate}")
+        if not passed:
+            failures.append(f"duplicate_train_submit 重复提交推进了不止一次：{duplicate}")
+    elif duplicate:
+        print(f"\n[duplicate_train_submit] skipped: {duplicate.get('status')}")
+
+    assert not failures, "\n".join(failures)
 
 
 def write_metrics() -> None:

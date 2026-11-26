@@ -134,7 +134,8 @@ async def commit_legs(conversation_id: str, mode: str, ledger: Ledger, agent_con
     上一次的票价必须清掉，不然预算会多出一笔不存在的车票钱
     """
     agent, config = agent_config or (await get_agent_and_state(conversation_id))[:2]  # 有现成的 Agent 就用，否则新取
-    await agent.aupdate_state(config, {  # 写进状态
+    from app.services.state_writer import write_state  # 统一入口：Ambiguous update 有兜底
+    await write_state(agent, config, {  # 写进状态
         "leg_selections": ledger.selections,  # 每段选了什么
         "leg_prices": ledger.prices,  # 预算工具直接读这份数字，不用从展示文字里抠价格
         "selected_transport": mode,  # 选定的交通方式
