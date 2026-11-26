@@ -375,7 +375,8 @@ async def auto_select_hotels(conversation_id: str, state: dict) -> list[str]:  #
         "selected_accommodation_types": _accom_types(state),
         **extra,  # 餐饮类型也一起写
     }  # 字典写完了
-    await agent.aupdate_state(config, upd)  # 写进状态
+    from app.services.state_writer import write_state  # 统一入口：Ambiguous update 有兜底
+    await write_state(agent, config, upd)  # 写进状态
     app_logger.info(f"✅ 住宿自动模式已代选 {len(texts)} 站，推进到 {step}")  # 记一条
     return texts  # 返回每站的文字
 
@@ -412,7 +413,8 @@ async def apply_hotel_selection(  # 处理住宿卡片的提交
         "selected_accommodation_types": _accom_types(state),
         **extra,  # 餐饮类型也一起写
     }  # 字典写完了
-    await agent.aupdate_state(config, upd)  # 写进状态
+    from app.services.state_writer import write_state  # 统一入口：Ambiguous update 有兜底
+    await write_state(agent, config, upd)  # 写进状态
     app_logger.info(f"🏨 多段住宿已提交并落库：{len(result.texts)} 站，推进到 {nxt}")  # 记一条
     return result.model_copy(update={  # 返回结果，只换一句提示语
         "msg": f"已确认 {len(result.texts)} 站住宿，继续为您安排餐饮与行程",  # 告诉用户接下来做什么

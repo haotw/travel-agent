@@ -156,7 +156,59 @@ async def _duplicate_submit_check() -> dict:
     }
 
 
-async def _run_all() -> tuple[list[tuple[dict, dict]], dict]:
+async def _duplicate_hotel_check() -> dict:
+    """同一张住宿卡片提交两次：第二次不能再推进"""
+    patch_offline()
+    from app.agents.handoffs.travel_agent import create_travel_agent
+    from app.capabilities.hotel_multi_segment.hotel_agent_tool import get_cached_payload
+    from app.capabilities.hotel_multi_segment.hotel_flow import apply_hotel_selection, emit_hotel_skill_ui
+    from app.capabilities.hotel_multi_segment.hotel_skill_schema import HotelMultiSegmentSubmitPayload
+    from evaluation.e2e_replan_cases import _booked_state
+
+    conv = fresh_thread("dup-hotel")
+    state = _booked_state("accommodation_planning")
+    state["selected_hotels"] = []
+    state["stay_prices"] = {}
+    await seed(conv, state)
+
+    stream = _CollectStream()
+    _payload, status = await emit_hotel_skill_ui(stream, conv, state)
+    cached = get_cached_payload(conv)
+    if status != "pushed" or cached is None:
+        return {"skipped": True, "status": status}
+
+    segs = []
+    for seg in cached.segments:
+        if seg.hotel_list:  # 有真实门店就选第一家
+            segs.append({"segment_id": seg.segment_id, "mode": "hotel", "hotel_id": seg.hotel_list[0].hotel_id})
+        elif seg.brand_list:  # 只有品牌兜底就选第一个品牌
+            segs.append({"segment_id": seg.segment_id, "mode": "brand", "brand_id": seg.brand_list[0].brand_id})
+        else:
+            return {"skipped": True, "status": "segment has no candidate"}
+
+    payload = HotelMultiSegmentSubmitPayload.model_validate({"segments": segs})
+
+    async def read_step() -> str | None:
+        snap = await (await create_travel_agent()).aget_state({"configurable": {"thread_id": conv}})
+        return (snap.values or {}).get("current_step")
+
+    first = await apply_hotel_selection(conv, payload)
+    step1 = await read_step()
+    second = await apply_hotel_selection(conv, payload)
+    step2 = await read_step()
+
+    return {
+        "skipped": False,
+        "first_ok": first.ok,
+        "first_step": step1,
+        "second_ok": second.ok,
+        "second_code": second.code,
+        "second_step": step2,
+        "advance_once": step1 != "accommodation_planning" and step2 == step1,
+    }
+
+
+async def _run_all() -> tuple[list[tuple[dict, dict]], dict, dict]:
     """所有用例共享一个事件循环
 
     每条 asyncio.run 都新建循环时，InMemorySaver / httpx client 会绑在旧循环上，
@@ -169,12 +221,13 @@ async def _run_all() -> tuple[list[tuple[dict, dict]], dict]:
         if only and case["id"] != only:
             continue
         pairs.append((case, await run_replan_case(case)))
-    duplicate = {} if only else await _duplicate_submit_check()
-    return pairs, duplicate
+    duplicate_train = {} if only else await _duplicate_submit_check()
+    duplicate_hotel = {} if only else await _duplicate_hotel_check()
+    return pairs, duplicate_train, duplicate_hotel
 
 
 def test_e2e_replan() -> None:
-    pairs, duplicate = asyncio.run(_run_all())
+    pairs, duplicate, duplicate_hotel = asyncio.run(_run_all())
     assert pairs, "REPLAN_ONLY 没匹配到任何用例"
 
     failures: list[str] = []
@@ -216,6 +269,24 @@ def test_e2e_replan() -> None:
             failures.append(f"duplicate_train_submit 重复提交推进了不止一次：{duplicate}")
     elif duplicate:
         print(f"\n[duplicate_train_submit] skipped: {duplicate.get('status')}")
+
+    if duplicate_hotel and not duplicate_hotel.get("skipped"):
+        passed = bool(duplicate_hotel.get("advance_once"))
+        RESULTS.append({
+            "id": "duplicate_hotel_submit",
+            "note": "同一张住宿卡片提交两次",
+            "passed": passed,
+            "error": "",
+            "hard": {"advance_once": passed},
+            "step": duplicate_hotel.get("second_step"),
+            "text_head": "",
+        })
+        write_metrics()
+        print(f"\n[duplicate_hotel_submit] {duplicate_hotel}")
+        if not passed:
+            failures.append(f"duplicate_hotel_submit 重复提交推进了不止一次：{duplicate_hotel}")
+    elif duplicate_hotel:
+        print(f"\n[duplicate_hotel_submit] skipped: {duplicate_hotel.get('status')}")
 
     assert not failures, "\n".join(failures)
 
