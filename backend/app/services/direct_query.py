@@ -7,6 +7,7 @@ import re  # re：抠日期
 from datetime import date  # 判断查询日期有没有过去
 from app.core.events import make_event, ROLE_ASSISTANT  # 造事件帧
 from app.core.intent import detect_intent  # 词表意图：判断是不是单查一趟车
+from app.core.text_norm import normalize  # 英文/拼音/错别字先归一，城市才认得出来
 from app.utils.logger import app_logger  # 全项目共用的日志对象
 from app.tools.mcp_parsers import _SEAT_ORDER as _TICKET_SEAT_ORDER  # 座位展示顺序，和解析器共用一份
 from app.core.intent import DAY_OFFSET as _DAY_OFFSET  # 明天、后天这些词表，和意图模块共用一份
@@ -170,6 +171,7 @@ def has_pending_ticket_query(conversation_id: str) -> bool:
 
 def _cities_in(text: str) -> list[str]:  # 找出这句话提到的城市，按出现顺序
     """按在原文里出现的顺序，取出文字里提到的城市名"""
+    text = normalize(str(text or ""))  # 先归一：shanghai → 上海、苏洲 → 苏州
     try:  # 城市表可能导入失败
         from app.data.cities import CITY_PROVINCE  # 放函数里 import，用到才加载
         return sorted({n for n in CITY_PROVINCE if n in text}, key=text.index)  # 集合去重，再按出现位置排序

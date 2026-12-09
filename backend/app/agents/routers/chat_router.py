@@ -11,14 +11,71 @@ chat_route_safe 在外面包了超时和降级：路由只是"选路"，它挂�
 """
 import asyncio  # asyncio.wait_for：给路由调用加超时
 import json  # 兼容模型偶尔输出 JSON 的情况
+import time  # 熔断计时用单调时钟
+import weakref  # 每个事件循环一个信号量：测试里反复 asyncio.run 也不会串
 
 from pydantic import BaseModel, Field  # BaseModel 定义模型返回的结构
+from app.config import settings  # 超时/闸门/熔断阈值都从配置读，端点抖动能调
 from app.core.intent import detect_intent  # 词表意图：路由模型不可用时靠它兜底
+from app.core.metrics import ROUTER_DEGRADED  # 降级次数（timeout/gate/circuit/error）
 from app.utils.llm_factory import get_qwen_llm  # 统一读取学校接口地址、模型名和 key
 from app.utils.logger import app_logger  # 全项目共用的日志对象
 
-# 路由超时：分类只需要几十个 token，8 秒还没回来就是端点卡住了（纯文本正常 2–4 秒）
-ROUTER_TIMEOUT_SECONDS = 8.0
+# 路由超时：分类只需要几十个 token，超过这个时间就按词表降级（默认 3 秒，来自 ROUTER_TIMEOUT_S）
+ROUTER_TIMEOUT_SECONDS = float(settings.router_timeout_s)
+# 并发闸门：同时最多这么多个路由请求，抢名额最多等这么久，抢不到直接降级（不排队）
+_ROUTER_GATE_WAIT_SECONDS = 0.2
+_GATES: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()  # 事件循环 → 信号量
+
+
+def _gate() -> asyncio.Semaphore:
+    """当前事件循环的信号量（懒创建：测试里每次 asyncio.run 都是新循环）"""
+    loop = asyncio.get_running_loop()
+    sem = _GATES.get(loop)
+    if sem is None:
+        sem = asyncio.Semaphore(int(settings.router_gate))
+        _GATES[loop] = sem
+    return sem
+
+
+# ===== 熔断：连续失败就打开，打开期间直接降级；到期只放一个探针 =====
+# state：closed 正常 / open 全降级 / half_open 只允许一个探针在飞
+_BREAKER = {"state": "closed", "fail_streak": 0, "open_until": 0.0, "probe": False}
+
+
+def _breaker_allow() -> bool:
+    """能不能真的去调端点：True=放行；False=这一轮直接按规则降级"""
+    b = _BREAKER
+    if b["state"] == "closed":
+        return True
+    if b["state"] == "open" and time.monotonic() >= b["open_until"]:
+        if not b["probe"]:  # 到期后第一个请求当探针
+            b["probe"] = True
+            b["state"] = "half_open"
+            return True
+        return False
+    if b["state"] == "half_open" and not b["probe"]:  # 探针被中止了，补一个
+        b["probe"] = True
+        return True
+    return False
+
+
+def _breaker_record(ok: bool) -> None:
+    """记一次真实调用的结果：成功关闭熔断；失败累计，到次数就打开"""
+    b = _BREAKER
+    if ok:
+        b.update(state="closed", fail_streak=0, open_until=0.0, probe=False)
+        return
+    b["probe"] = False
+    b["fail_streak"] += 1
+    if b["state"] == "half_open" or b["fail_streak"] >= int(settings.router_fails_to_open):
+        b["state"] = "open"
+        b["open_until"] = time.monotonic() + float(settings.router_open_seconds)
+
+
+def _breaker_release_probe() -> None:
+    """探针没打成（比如被闸门挡了）：放掉探针名额，让下一个请求去试"""
+    _BREAKER["probe"] = False
 
 
 class SelectedSkill(BaseModel):  # 保留结构：旧数据和评测还在反序列化它
@@ -38,6 +95,7 @@ class RouterResult(BaseModel):  # 路由的完整结果
 _ROUTER_PROMPT = (  # 路由提示词：短、只输出一行
     "你是旅行助手的意图路由器。只输出一行：PLAN 或 CHAT，竖线后跟不超过 20 字的理由。\n"
     "PLAN：用户在要求生成/修改行程，或正在回答需求收集里的问题（确认、补充信息、选目的地、改某天）。\n"
+    "用户只是陈述出行计划（如「明天坐高铁去上海旅游」）也算 PLAN：他往往省略「帮我规划」。\n"
     "CHAT：闲聊、问候、致谢；或者只是问一句信息（天气、车票、酒店、美食、景点、怎么走、门票）。\n"
     "输出示例：PLAN|用户在确认目的地\n"
 )  # 提示词拼完了
@@ -45,6 +103,19 @@ _ROUTER_PROMPT = (  # 路由提示词：短、只输出一行
 # 历史消息给路由只看最近两条、每条最多 200 字：分类不需要整段行程正文
 _HISTORY_ITEMS = 2
 _HISTORY_CHARS = 200
+
+# 用户消息最多给路由看这么多字：粘一整段攻略进来时，中间部分对"要不要规划"没用，
+# 还拖慢提示词。留头留尾，结尾那句诉求不会丢
+_ROUTER_MAX_CHARS = 1200
+
+
+def _clip(text: str) -> str:
+    """超过上限就留头留尾，中间用省略号代替"""
+    s = str(text or "")
+    if len(s) <= _ROUTER_MAX_CHARS:
+        return s
+    half = _ROUTER_MAX_CHARS // 2
+    return s[:half] + "\n……（中间省略）……\n" + s[-half:]
 
 
 def _state_lines(state: dict | None) -> list[str]:  # 把会话状态压成几行给模型看
@@ -93,7 +164,7 @@ def _prompt_with_context(content: str, history: list[str] | None, state: dict | 
         # 只留最近两条、每条最多 200 字：分类不需要整段行程正文（实测长历史对延迟影响不大，但没必要塞）
         recent = [" ".join(str(h).split())[:_HISTORY_CHARS] for h in history[-_HISTORY_ITEMS:]]
         prompt += "\n\n最近对话记录（供上下文参考）：\n" + "\n".join(recent)
-    prompt += f"\n\n用户消息：{content}"  # 最后放用户这句话，模型判断的就是它
+    prompt += f"\n\n用户消息：{_clip(content)}"  # 最后放用户这句话，模型判断的就是它（超长只留头尾）
     return prompt  # 交回拼好的提示词
 
 
@@ -136,7 +207,8 @@ async def chat_route(  # 问模型这句话要不要走规划
 
     # max_tokens 给小值：路由只输出几十个 token；纯文本调用在这个网关上约 2 秒，
     # 而结构化（function calling）要 8–12 秒，这是这次提速的关键
-    llm = get_qwen_llm(streaming=False, temperature=0, max_tokens=48)
+    # max_retries=0：分类失败就走规则，重试只会把 3 秒变 6 秒
+    llm = get_qwen_llm(streaming=False, temperature=0, max_tokens=48, max_retries=0)
     response = await llm.ainvoke(prompt)  # 调模型，等一行文字
     planning, reason = _parse_router_reply(str(getattr(response, "content", "") or ""))  # 解析
     if planning is None:  # 输出不合规
@@ -196,19 +268,49 @@ def fallback_router_result(
     )  # 结果写完了
 
 
-async def chat_route_safe(  # 带超时和降级的路由：外部只用这个
+async def chat_route_safe(  # 带超时、并发闸门、熔断和降级的路由：外部只用这个
     content: str,
     history: list[str] | None = None,
     state: dict | None = None,
 ) -> RouterResult:
-    """路由失败（超时、接口报错、结构化输出失败）时按词表降级，不把异常抛给整轮对话"""
+    """路由失败（超时、报错、闸门满、熔断打开）时按词表降级，不把异常抛给整轮对话
+
+    顺序：熔断判定 → 抢并发名额 → 真的调端点（带超时）→ 记结果
+    - 熔断打开：0ms 降级，不再碰端点；
+    - 闸门满：最多等 0.2 秒，抢不到就降级（排队只会让延迟不可控）；
+    - 超时/报错：计一次失败，连续几次就打开熔断。
+    """
+    if not _breaker_allow():  # 熔断打开（或半开时已有人在探）
+        ROUTER_DEGRADED.labels("circuit").inc()
+        app_logger.info("[router] 熔断打开，直接按词表降级")
+        return fallback_router_result(content, state, history)
+
+    gate = _gate()  # 闸门在 wait_for 外面：排队时间不能算进调用超时
+    try:
+        await asyncio.wait_for(gate.acquire(), timeout=_ROUTER_GATE_WAIT_SECONDS)
+    except asyncio.TimeoutError:  # 同时在飞的请求太多
+        _breaker_release_probe()  # 探针没打成，把名额让回去
+        ROUTER_DEGRADED.labels("gate").inc()
+        app_logger.warning(f"⚠️ 路由排队超过 {_ROUTER_GATE_WAIT_SECONDS:g}s，直接按词表降级")
+        return fallback_router_result(content, state, history)
+
     try:  # 路由可能超时或报错
-        return await asyncio.wait_for(  # 给整个路由调用加超时
+        result = await asyncio.wait_for(  # 给整个路由调用加超时
             chat_route(content, history=history, state=state),
             timeout=ROUTER_TIMEOUT_SECONDS,
         )
     except asyncio.TimeoutError:  # 端点卡住了
+        _breaker_record(False)
+        ROUTER_DEGRADED.labels("timeout").inc()
         app_logger.warning(f"⚠️ 意图路由超时（{ROUTER_TIMEOUT_SECONDS:g}s），按词表和上下文降级判断")  # 记一条
-    except Exception as exc:  # 接口报错、结构化输出失败等
+    except Exception as exc:  # 接口报错等
+        _breaker_record(False)
+        ROUTER_DEGRADED.labels("error").inc()
         app_logger.warning(f"⚠️ 意图路由失败，按词表和上下文降级判断：{type(exc).__name__}: {exc}")  # 记一条
+    else:  # 正常返回
+        _breaker_record(True)
+        return result
+    finally:
+        gate.release()  # 不管成没成都要还名额
+
     return fallback_router_result(content, state, history)  # 降级结果

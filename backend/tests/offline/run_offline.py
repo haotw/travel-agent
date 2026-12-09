@@ -153,6 +153,8 @@ async def turn(conv, content, script, values=None, planning=True, form=None):
     return {"error": err, "text": text, "step": step, "itinerary_ready": itinerary_ready, **st.summary(),
             "state_step": v.get("current_step"), "legs": v.get("selected_transport_legs"),
             "req": {k: (v.get("user_requirement") or {}).get(k) for k in ("travel_days", "destination", "adult_count")},
+            "transport": (v.get("user_requirement") or {}).get("transport_types"),
+            "accom_prefs": v.get("accommodation_search_preferences"),
             "leg_prices": v.get("leg_prices"), "hotels": v.get("selected_hotels"),
             "tool_calls": [c for c in CALLS],
             "llm_tools": [(sorted(c["tools"] or []), c["tool_choice"]) for c in LLM.calls],
@@ -335,6 +337,47 @@ SCENARIOS = {
     "select_destination_short": lambda: turn("t34", "就按 3 天，不改了", [
         tc("select_destination_tool", {"destination": "上海、天津"}), AIMessage(content="好的。")],
         {"current_step": "destination_recommendation", "user_requirement": REQ(destination="上海、天津", travel_days=3)}),
+
+    # ===== 改需求：都在模型跑之前由代码写状态 =====
+    # 改天数：已经订过车票酒店的步骤，天数一变就得回交通步重查，旧车次/酒店不能留
+    "days_change_booked": lambda: turn("t50", "改成5天吧", [AIMessage(content="好的，天数已改为 5 天。")],
+        {"current_step": "budget_summarization", "selected_destination": "上海",
+         "user_requirement": REQ(travel_days=3), "itinerary": [{"day_number": 1}]}),
+    # 改天数但排不下：不改，如实告诉用户（两座城 4 天变 1 天）
+    "days_change_refused": lambda: turn("t51", "改成1天", [AIMessage(content="好的。")],
+        {"current_step": "budget_summarization", "selected_destination": "上海、苏州",
+         "user_requirement": REQ(destination="上海、苏州", travel_days=4)}),
+    # 换交通方式：回到交通步，交通方式换成飞机
+    "transport_switch_flight": lambda: turn("t52", "换成飞机吧", [AIMessage(content="好的，改查航班。")],
+        {"current_step": "accommodation_planning", "selected_destination": "上海",
+         "user_requirement": REQ(transport_types=["train"]), "selected_transport": "train"}),
+    # 换目的地：过了目的地步说"换成苏州"，回目的地步，需求里的目的地改掉
+    "destination_switch_suzhou": lambda: turn("t53", "换成苏州", [AIMessage(content="好的，改为苏州。")],
+        {"current_step": "budget_summarization", "selected_destination": "上海",
+         "user_requirement": REQ(destination="上海"), "itinerary": [{"day_number": 1}]}),
+    # 否定句：说了不去上海，不能把上海当成要去的城市写进需求
+    "negation_keeps_destination": lambda: turn("t54", "上海就不去了", [AIMessage(content="好的，那您想去哪里？")],
+        {"current_step": "destination_recommendation", "user_requirement": REQ(destination="上海")}),
+    # 否定 + 替换：被否定的那座城不能留在新目的地里
+    "negation_then_replace": lambda: turn("t55", "不去上海了，改成苏州", [AIMessage(content="好的，改去苏州。")],
+        {"current_step": "accommodation_planning", "selected_destination": "上海",
+         "user_requirement": REQ(destination="上海")}),
+    # 改天数但还没订车票酒店：只改天数，不用回退
+    "days_change_before_booking": lambda: turn("t56", "多玩两天", [AIMessage(content="好的，改成 5 天。")],
+        {"current_step": "destination_recommendation", "selected_destination": "上海",
+         "user_requirement": REQ(travel_days=3)}),
+    # 换交通只说方式词（"飞机吧"）：也算换，回到交通步
+    "transport_switch_bare": lambda: turn("t57", "飞机吧", [AIMessage(content="好的，改查航班。")],
+        {"current_step": "accommodation_planning", "selected_destination": "上海",
+         "user_requirement": REQ(transport_types=["train"]), "selected_transport": "train"}),
+    # 加城市（没经过"加还是换"的追问）：直接加进路线，回目的地步
+    "destination_add_direct": lambda: turn("t58", "也想去苏州", [AIMessage(content="好的，加上苏州。")],
+        {"current_step": "accommodation_planning", "selected_destination": "上海",
+         "user_requirement": REQ(destination="上海")}),
+    # 住宿重选：说"酒店便宜点"，回到住宿步并按新条件筛
+    "accommodation_cheaper": lambda: turn("t59", "酒店换成便宜点的", [AIMessage(content="好的，重新筛选住宿。")],
+        {"current_step": "accommodation_planning", "selected_destination": "上海", "selected_transport": "train",
+         "user_requirement": REQ(), "selected_hotels": ["上海（x）：全季，450元/晚"]}),
 }
 
 # 结果检查：✓ 本来只说明"没抛异常"，内容对不对得自己翻 offline_result.json。
@@ -396,6 +439,52 @@ CHECKS = {
         ("旧目的地没再出现", lambda r: "福州" not in r["pushed_text"] and "厦门" not in r["pushed_text"]),
         ("按进入目的地步补了新城市的天气", lambda r: "数据来源：高德天气" in r["pushed_text"]),
         ("需求里的目的地换成了石家庄", lambda r: (r.get("req") or {}).get("destination") == "石家庄"),
+    ],
+    # ===== 改需求：代码先写状态 =====
+    "days_change_booked": [
+        ("天数改成 5 天", lambda r: (r.get("req") or {}).get("travel_days") == 5),
+        ("回到交通步重查", lambda r: r["state_step"] == "transport_planning"),
+        ("说明了旧车次酒店作废", lambda r: "已从 3 天改为 5 天" in r["pushed_text"] and "作废" in r["pushed_text"]),
+    ],
+    "days_change_refused": [
+        ("天数没被改", lambda r: (r.get("req") or {}).get("travel_days") == 4),
+        ("拒绝并说明了原因", lambda r: "天数没有改" in r["pushed_text"]),
+    ],
+    "transport_switch_flight": [
+        ("回到交通步", lambda r: r["state_step"] == "transport_planning"),
+        ("交通方式换成飞机", lambda r: r.get("transport") == ["flight"]),
+        ("说明里写了重新查询", lambda r: "重新查询" in r["pushed_text"]),
+    ],
+    "destination_switch_suzhou": [
+        ("回到目的地步", lambda r: r["state_step"] == "destination_recommendation"),
+        ("需求里的目的地换成苏州", lambda r: (r.get("req") or {}).get("destination") == "苏州"),
+        ("说明了旧的预订作废", lambda r: "目的地改为苏州" in r["pushed_text"]),
+    ],
+    "negation_keeps_destination": [
+        ("需求里的目的地没被改动", lambda r: (r.get("req") or {}).get("destination") == "上海"),
+        ("仍停在目的地步", lambda r: r["state_step"] == "destination_recommendation"),
+        ("没把否定句当成新目的地", lambda r: "、" not in r["pushed_text"] or "苏州" not in r["pushed_text"]),
+    ],
+    "negation_then_replace": [
+        ("被否定的上海没留下", lambda r: (r.get("req") or {}).get("destination") == "苏州"),
+        ("回到目的地步", lambda r: r["state_step"] == "destination_recommendation"),
+    ],
+    "days_change_before_booking": [
+        ("天数从 3 天加到 5 天", lambda r: (r.get("req") or {}).get("travel_days") == 5),
+        ("还没订交通，不用回退", lambda r: r["state_step"] == "destination_recommendation"),
+        ("说明里写了新天数", lambda r: "5 天" in r["pushed_text"]),
+    ],
+    "transport_switch_bare": [
+        ("只说方式词也算换", lambda r: r["state_step"] == "transport_planning" and r.get("transport") == ["flight"]),
+    ],
+    "destination_add_direct": [
+        ("苏州加进路线，上海还在", lambda r: (r.get("req") or {}).get("destination") == "上海、苏州"),
+        ("回到目的地步", lambda r: r["state_step"] == "destination_recommendation"),
+    ],
+    "accommodation_cheaper": [
+        ("回到住宿步", lambda r: r["state_step"] == "accommodation_planning"),
+        ("写入了便宜一档的搜索条件", lambda r: bool(r.get("accom_prefs"))),
+        ("旧的酒店列表没留着", lambda r: not r.get("hotels")),
     ],
     "itinerary": [
         ("条目太短第一次退回重写", lambda r: "写得太短的条目" in str(r.get("tool_msgs"))),

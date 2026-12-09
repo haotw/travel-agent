@@ -26,14 +26,14 @@ CASES = [c for c in MIDFLOW_CASES if c.channel in ("agent", "chat")]  # 不含�
 
 async def _v0(case) -> tuple[str, float]:  # 旧行为：每条都问模型
     t0 = time.perf_counter()
-    result = await chat_route_safe(case.msg, state=case.state or None)
+    result = await chat_route_safe(case.msg, history=case.history or None, state=case.state or None)
     channel = "agent" if result.is_itinerary_planning else "chat"
     return channel, time.perf_counter() - t0
 
 
 async def _v3(case) -> tuple[str, float]:  # 新行为：短句/寒暄直接定
     t0 = time.perf_counter()
-    plan = await plan_turn(case.msg, state=case.state or None)
+    plan = await plan_turn(case.msg, history=case.history or None, state=case.state or None)
     return plan.channel, time.perf_counter() - t0
 
 

@@ -9,6 +9,8 @@
 import re  # re：抠天数、认否定词都靠正则
 from dataclasses import dataclass, field  # dataclass 省掉写 __init__；field 给字段配默认值
 
+from app.core.text_norm import normalize  # 英文/拼音/错别字先归一成中文，再进词表
+
 # ===== 词表：要加词、删词只改这里 =====
 
 # 车票相关的词。"高铁""火车"这种光秃秃的说法也要收，用户平时就是这么说的，不会每次都说"高铁票"
@@ -164,7 +166,7 @@ class UserIntent:  # 一句话的意图结果，后面各处只读不改
 
 def detect_intent(text: str) -> UserIntent:  # 扫一遍词表，把一句话变成意图结果；不问模型，又快又省钱
     """把一句话扫一遍，返回意图结果。纯字符串比对，不调模型"""
-    raw = str(text or "")  # 防止传进来 None，统一成字符串
+    raw = normalize(str(text or ""))  # 防止传进来 None；先归一（英文/拼音/错别字 → 中文）
     flat = "".join(raw.split())          # 去掉所有空白，比对表单文案用
     back = {}  # 下面算每一种回退有没有被提到
     for key, cfg in BACK_INTENT.items():  # 目的地、交通、需求三种回退挨个算
@@ -249,7 +251,10 @@ _PLACE_SUFFIX = set("河路街站桥湾港道之机馆园寺塔楼大")
 # 城市名后面是方位再加路（"南京东路""重庆南路"）：那是别的城市里的一条路
 _ROAD_AFTER_RE = re.compile(r"^[东西南北中]{1,2}[路街道]")
 _NEG_CITY_BEFORE = re.compile(r"(不去|不想去|别去|不要去)$")  # 城市前面是这些词，说明不想去
-_NEG_CITY_AFTER = re.compile(r"^.{0,3}?(不去|不想去|算了|不要了|取消)")  # 城市后面几个字里有这些词，也算不想去
+# 城市后面到本小句结束的那一段里有"不去/算了"，也算不想去。
+# 以前只往后看 3 个字："上海和苏州都不去了"里的上海看不出来，被当成要去
+_NEG_CITY_AFTER = re.compile(r"^.{0,10}?(不去|不想去|别去|不要去|算了|不要了|取消)")
+_CLAUSE_END_RE = re.compile(r"^[^，。！？；、,;!?]*")  # 取到本小句结尾（遇到标点就停）
 # 代码问了"加进去还是换掉"之后的简短回答。只在确实问过时才认，而且整句就是这些词（"不加了""加个景点"都不算）
 _ANSWER_ADD = ("加", "要加", "都要", "都玩", "第一个", "第一种", "前者")
 _ANSWER_REPLACE = ("换", "要换", "第二个", "第二种", "后者")  # 回答"换"这一类的说法
@@ -277,7 +282,7 @@ def named_cities(text: str, departure: str = "") -> list[str]:  # 从原话里�
     出发城市只有说成"从北京出发""北京出发"时才去掉，"想去北京和天津"里的北京是要玩的
     """
     from app.data.cities import CITY_PROVINCE  # 放在函数里 import：城市表很大，用到时才加载
-    raw = str(text or "")  # 防止传进来 None
+    raw = normalize(str(text or ""))  # 先归一：shanghai → 上海、苏洲 → 苏州
     found = sorted((raw.find(n), n) for n in CITY_PROVINCE if n in raw)  # 找出原话里出现的城市，按出现位置排好序
     out: list[str] = []  # 下面筛完的城市放这
     for i, n in found:  # 按出现顺序挨个看
@@ -287,8 +292,11 @@ def named_cities(text: str, departure: str = "") -> list[str]:  # 从原话里�
         # 后面跟"路、站、河"这些字，说明是地名的一部分，不是城市
         if raw[i + len(n):i + len(n) + 1] in _PLACE_SUFFIX or _ROAD_AFTER_RE.match(raw[i + len(n):i + len(n) + 3]):
             continue  # 跳过这个
-        # 前后带"不去、算了"，说明用户不想去
-        if _NEG_CITY_BEFORE.search(raw[max(0, i - 4):i]) or _NEG_CITY_AFTER.search(raw[i + len(n):i + len(n) + 6]):
+        # 前后带"不去、算了"，说明用户不想去。后面只看到本小句结束：
+        # "上海和苏州都不去了"两座城都算被否定，"上海，苏州不去"里的上海不算
+        _clause = _CLAUSE_END_RE.match(raw[i + len(n):])
+        if _NEG_CITY_BEFORE.search(raw[max(0, i - 4):i]) or _NEG_CITY_AFTER.search(
+                _clause.group(0) if _clause else ""):
             continue  # 跳过这个
         if departure and n == departure and (f"从{n}" in raw or f"{n}出发" in raw):  # "从北京出发"里的北京是出发地，不是想去的地方
             continue  # 跳过这个
@@ -300,5 +308,10 @@ def named_cities(text: str, departure: str = "") -> list[str]:  # 从原话里�
 def wants_new_destination(text: str) -> bool:  # 这句话是不是想换目的地，只判断有没有这个意思
     """用户是不是在说要去哪（"想去石家庄""换成厦门""我想换地方了"）；"上海和苏州哪个好"这种比较不算"""
     raw = str(text or "")  # 防止传进来 None
+    # 纯否定（"上海就不去了"）是在回退，不是在说要去哪。
+    # 不加这条的话，"就不去了"里含「就去」，会被当成"要去"
+    if _hit(raw, ("不去", "不想去", "别去", "不要去")) and not (
+            _hit(raw, DEST_ADD_WORDS) or _hit(raw, DEST_REPLACE_WORDS)):
+        return False
     # 命中想去、想加，或者明确要回目的地步，都算
     return _hit(raw, DEST_WISH_WORDS) or _hit(raw, DEST_ADD_WORDS) or detect_intent(raw).wants_back("destination")

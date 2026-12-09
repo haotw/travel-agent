@@ -26,14 +26,14 @@ from evaluation.router_cases import CASES  # 带 channel 的用例
 CHANNELS = ["direct", "weather", "lookup", "express", "agent", "chat"]  # 混淆矩阵的行列
 
 
-def _cases() -> list[tuple[str, list[str] | None, dict | None, str, str]]:
-    """合并两组用例：(消息, 历史, 状态, 期望通道, 说明)"""
+def _cases() -> list[tuple[str, list[str] | None, dict | None, dict | None, str, str]]:
+    """合并两组用例：(消息, 历史, 状态, 表单, 期望通道, 说明)"""
     rows = [
-        (c.msg, c.history or None, None, c.channel, c.note)
+        (c.msg, c.history or None, None, c.form, c.channel, c.note)
         for c in CASES if c.channel
     ]
     rows += [
-        (c.msg, None, c.state or None, c.channel, c.note)
+        (c.msg, c.history or None, c.state or None, None, c.channel, c.note)
         for c in MIDFLOW_CASES if c.channel
     ]
     return rows
@@ -45,8 +45,8 @@ def test_channel_accuracy():
     matrix = {expected: {actual: 0 for actual in CHANNELS} for expected in CHANNELS}  # 期望 × 实际
     wrong: list[str] = []  # 错判的明细
     skipped_router = 0  # 没问模型就定了的条数（V3 的收益）
-    for msg, history, state, expected, note in cases:  # 一条条跑
-        plan = asyncio.run(plan_turn(msg, history=history, state=state))  # 真实分流
+    for msg, history, state, form, expected, note in cases:  # 一条条跑
+        plan = asyncio.run(plan_turn(msg, history=history, state=state, form=form))  # 真实分流
         matrix[expected][plan.channel] += 1  # 记进矩阵
         if not plan.reason.startswith("路由判为"):  # 没调模型，按确定性规则定的
             skipped_router += 1

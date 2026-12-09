@@ -60,3 +60,8 @@ CHANNEL_TURNS = Counter(
 CHANNEL_LATENCY = Histogram(
     "routemind_turn_latency_seconds", "每一轮对话的端到端耗时", ["channel"],
     buckets=(1, 2, 3, 5, 8, 12, 20, 30, 60, 120, 300))  # 分桶覆盖短问答到长行程
+
+# reason：timeout 端点超时；gate 并发闸门没抢到名额；circuit 熔断打开；error 接口报错
+# 降级率 = 这个计数器 / 需要问模型路由的轮次，看曲线就知道端点稳不稳
+ROUTER_DEGRADED = Counter(
+    "routemind_router_degraded_total", "意图路由降级成规则的次数", ["reason"])

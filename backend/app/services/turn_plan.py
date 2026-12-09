@@ -82,7 +82,8 @@ def looks_like_lookup(content: str, intent: UserIntent) -> bool:  # 是不是在
 
     以前这类问题落到闲聊通道，由模型凭记忆答，酒店名和餐厅可能是编的。
     """
-    if intent.planning_noise or intent.looks_like_query or intent.weather_object:  # 是规划/查车票/问天气，都不归它
+    # 只有"强规划词"才否决。「玩」这种弱词出现在信息问题里（"杭州有什么好玩的"）不该把 lookup 挡掉
+    if _hit(content, _PLANNING_STRONG) or intent.looks_like_query or intent.weather_object:  # 是规划/查车票/问天气，都不归它
         return False
     if not intent.lookup_object:  # 没提酒店/美食/景点
         return False

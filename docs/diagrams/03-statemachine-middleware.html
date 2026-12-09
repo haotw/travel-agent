@@ -1,0 +1,49 @@
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:#fff}svg{display:block}</style></head><body><svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1208" viewBox="0 0 1600 1208" font-family="'Microsoft YaHei','Segoe UI',sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1F1F1F"/></marker></defs>
+<rect width="1600" height="1208" fill="#FFFFFF"/>
+<text x="40" y="62" font-size="34" font-weight="700" fill="#111">3. 七步状态机：中间件怎么管住模型</text>
+<line x1="40" y1="80" x2="150" y2="80" stroke="#D9CCF2" stroke-width="4"/>
+<line x1="190.0" y1="218" x2="190.0" y2="1138" stroke="#CBB9F0" stroke-width="2"/>
+<line x1="596.7" y1="218" x2="596.7" y2="1138" stroke="#CBB9F0" stroke-width="2"/>
+<line x1="1003.3" y1="218" x2="1003.3" y2="1138" stroke="#CBB9F0" stroke-width="2"/>
+<line x1="1410.0" y1="218" x2="1410.0" y2="1138" stroke="#CBB9F0" stroke-width="2"/>
+<rect x="40.0" y="140" width="300" height="78" rx="6" fill="#F2EDFD" stroke="#CBB9F0" stroke-width="1.5"/>
+<text x="190.0" y="188" font-size="20" fill="#1A1A1A" text-anchor="middle">用户</text>
+<rect x="446.7" y="140" width="300" height="78" rx="6" fill="#F2EDFD" stroke="#CBB9F0" stroke-width="1.5"/>
+<text x="596.7" y="188" font-size="20" fill="#1A1A1A" text-anchor="middle">中间件 Middleware</text>
+<rect x="853.3" y="140" width="300" height="78" rx="6" fill="#F2EDFD" stroke="#CBB9F0" stroke-width="1.5"/>
+<text x="1003.3" y="188" font-size="20" fill="#1A1A1A" text-anchor="middle">模型</text>
+<rect x="1260.0" y="140" width="300" height="78" rx="6" fill="#F2EDFD" stroke="#CBB9F0" stroke-width="1.5"/>
+<text x="1410.0" y="188" font-size="20" fill="#1A1A1A" text-anchor="middle">工具 / 状态</text>
+<line x1="196.0" y1="330" x2="588.7" y2="330" stroke="#1F1F1F" stroke-width="1.8" marker-end="url(#ah)"/>
+<circle cx="216.0" cy="330" r="13" fill="#1F1F1F"/>
+<text x="216.0" y="335" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="393.3" y="315.0" font-size="18.5" fill="#3B3B3B" text-anchor="middle">这句话（可能只是一句「好的」）</text>
+<path d="M598.7,410 H662.7 V440 H602.7" fill="none" stroke="#1F1F1F" stroke-width="1.8" marker-end="url(#ah)"/>
+<circle cx="630.7" cy="410" r="13" fill="#1F1F1F"/>
+<text x="630.7" y="415" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<text x="678.7" y="426" font-size="18.5" fill="#3B3B3B">is_confirm_reply + 当前步骤</text>
+<line x1="602.7" y1="514" x2="995.3" y2="514" stroke="#1F1F1F" stroke-width="1.8" marker-end="url(#ah)"/>
+<circle cx="622.7" cy="514" r="13" fill="#1F1F1F"/>
+<text x="622.7" y="519" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<text x="800.0" y="499.0" font-size="18.5" fill="#3B3B3B" text-anchor="middle">本步提示词 + 收放后的工具表</text>
+<line x1="997.3" y1="606" x2="604.7" y2="606" stroke="#1F1F1F" stroke-width="1.8" marker-end="url(#ah)"/>
+<circle cx="977.3" cy="606" r="13" fill="#1F1F1F"/>
+<text x="977.3" y="611" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<text x="800.0" y="591.0" font-size="18.5" fill="#3B3B3B" text-anchor="middle">回复 / 工具调用</text>
+<line x1="602.7" y1="698" x2="1402.0" y2="698" stroke="#1F1F1F" stroke-width="1.8" marker-end="url(#ah)"/>
+<circle cx="622.7" cy="698" r="13" fill="#1F1F1F"/>
+<text x="622.7" y="703" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">5</text>
+<text x="1003.3" y="683.0" font-size="18.5" fill="#3B3B3B" text-anchor="middle">执行工具（回退类先过 wants_back 闸门）</text>
+<line x1="1404.0" y1="790" x2="604.7" y2="790" stroke="#1F1F1F" stroke-width="1.8" marker-end="url(#ah)"/>
+<circle cx="1384.0" cy="790" r="13" fill="#1F1F1F"/>
+<text x="1384.0" y="795" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">6</text>
+<text x="1003.3" y="775.0" font-size="18.5" fill="#3B3B3B" text-anchor="middle">ToolMessage / 新状态快照</text>
+<path d="M1408.0,870 H1344.0 V900 H1404.0" fill="none" stroke="#1F1F1F" stroke-width="1.8" marker-end="url(#ah)"/>
+<circle cx="1376.0" cy="870" r="13" fill="#1F1F1F"/>
+<text x="1376.0" y="875" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">7</text>
+<text x="1328.0" y="886" font-size="18.5" fill="#3B3B3B" text-anchor="end">写 checkpoint + 长期记忆 store</text>
+<rect x="556.7" y="945.0" width="893.3" height="58.0" rx="6" fill="#FFF4C6" stroke="#E7D28A" stroke-width="1.5"/>
+<text x="1003.3" y="975.0" font-size="19" fill="#4A3A00" text-anchor="middle">手动模式：没确认 = select_* 不在工具表里</text>
+<text x="40" y="1190" font-size="20" fill="#111"><tspan font-weight="700">关键点：</tspan>提示词只是告知；真正保证流程的是工具表的收放和 tool_choice 强推。</text>
+</svg></body></html>

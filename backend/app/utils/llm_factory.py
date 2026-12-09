@@ -13,6 +13,8 @@ def get_qwen_llm(
     temperature: float | None = None,
     model_name: str | None = None,
     max_tokens: int | None = None,
+    timeout: float | None = None,
+    max_retries: int | None = None,
 ) -> ChatOpenAI:  # 千问客户端：统一走配置中的 OpenAI 兼容地址
     """
     获取千问模型（兼容 OpenAI 接口协议）
@@ -21,6 +23,9 @@ def get_qwen_llm(
     - streaming: 是否启用流式输出。对话 Agent 建议开；离线 JSON 提炼建议关。
     - max_tokens: 覆盖默认上限。路由这种只输出几十个 token 的调用要传小值；
       默认 8000 在部分网关上会按最大长度预留，延迟明显变高。
+    - timeout: 单次调用超时（秒）。默认 LLM_TIMEOUT_S=120：
+      流式下是"多久没收到新内容就断"，非流式是整次调用上限。
+    - max_retries: 失败重试次数。默认 LLM_MAX_RETRIES=1，避免"超时 × 重试"把等待乘起来。
 
     返回：
     - 已配置好 base_url / api_key / temperature 的 ChatOpenAI 实例
@@ -31,6 +36,8 @@ def get_qwen_llm(
         api_key=settings.qwen_api_key,
         temperature=settings.qwen_temperature if temperature is None else temperature,
         max_tokens=settings.qwen_max_tokens if max_tokens is None else max_tokens,  # 没传就用默认 8000
+        timeout=settings.llm_timeout_s if timeout is None else timeout,  # 单次调用超时，默认 120 秒
+        max_retries=settings.llm_max_retries if max_retries is None else max_retries,  # 默认 1 次重试
         streaming=streaming,  # 要不要边生成边返回；调用方可以按需关掉
     )  # 千问的参数配完了
 

@@ -1,0 +1,55 @@
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:#fff}svg{display:block}</style></head><body><svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1208" viewBox="0 0 1600 1208" font-family="'Microsoft YaHei','Segoe UI',sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1F1F1F"/></marker></defs>
+<rect width="1600" height="1208" fill="#FFFFFF"/>
+<text x="40" y="62" font-size="34" font-weight="700" fill="#111">4. 三条代码直出旁路：direct / weather / lookup</text>
+<line x1="40" y1="80" x2="150" y2="80" stroke="#D9CCF2" stroke-width="4"/>
+<line x1="190.0" y1="218" x2="190.0" y2="1138" stroke="#CBB9F0" stroke-width="2"/>
+<line x1="596.7" y1="218" x2="596.7" y2="1138" stroke="#CBB9F0" stroke-width="2"/>
+<line x1="1003.3" y1="218" x2="1003.3" y2="1138" stroke="#CBB9F0" stroke-width="2"/>
+<line x1="1410.0" y1="218" x2="1410.0" y2="1138" stroke="#CBB9F0" stroke-width="2"/>
+<rect x="40.0" y="140" width="300" height="78" rx="6" fill="#F2EDFD" stroke="#CBB9F0" stroke-width="1.5"/>
+<text x="190.0" y="188" font-size="20" fill="#1A1A1A" text-anchor="middle">用户</text>
+<rect x="446.7" y="140" width="300" height="78" rx="6" fill="#F2EDFD" stroke="#CBB9F0" stroke-width="1.5"/>
+<text x="596.7" y="188" font-size="20" fill="#1A1A1A" text-anchor="middle">分流器</text>
+<rect x="853.3" y="140" width="300" height="78" rx="6" fill="#F2EDFD" stroke="#CBB9F0" stroke-width="1.5"/>
+<text x="1003.3" y="188" font-size="20" fill="#1A1A1A" text-anchor="middle">通道代码</text>
+<rect x="1260.0" y="140" width="300" height="78" rx="6" fill="#F2EDFD" stroke="#CBB9F0" stroke-width="1.5"/>
+<text x="1410.0" y="188" font-size="20" fill="#1A1A1A" text-anchor="middle">外部数据源</text>
+<rect x="486.7" y="458.0" width="1053.3" height="284.0" rx="10" fill="none" stroke="#C9B8F0" stroke-width="1.6" stroke-dasharray="7 7"/>
+<path d="M486.7,468.0 a10,10 0 0 1 10,-10 h58 v30 h-68 z" fill="#F7F3FE" stroke="#C9B8F0" stroke-width="1.6"/>
+<text x="525.7" y="478.0" font-size="17" font-weight="700" fill="#6B5AA6" text-anchor="middle">loop</text>
+<text x="1520.0" y="482.0" font-size="17" fill="#6B5AA6" text-anchor="end">三条旁路各自独立执行</text>
+<line x1="196.0" y1="330" x2="588.7" y2="330" stroke="#1F1F1F" stroke-width="1.8" marker-end="url(#ah)"/>
+<circle cx="216.0" cy="330" r="13" fill="#1F1F1F"/>
+<text x="216.0" y="335" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="393.3" y="315.0" font-size="18.5" fill="#3B3B3B" text-anchor="middle">「帮我查明天上海到杭州的高铁票」</text>
+<line x1="602.7" y1="422" x2="995.3" y2="422" stroke="#1F1F1F" stroke-width="1.8" marker-end="url(#ah)"/>
+<circle cx="622.7" cy="422" r="13" fill="#1F1F1F"/>
+<text x="622.7" y="427" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<text x="800.0" y="383.0" font-size="18.5" fill="#3B3B3B" text-anchor="middle">channel=direct（交通词</text>
+<text x="800.0" y="407.0" font-size="18.5" fill="#3B3B3B" text-anchor="middle">+ 日期，无行程词）</text>
+<path d="M1005.3,502 H1069.3 V532 H1009.3" fill="none" stroke="#1F1F1F" stroke-width="1.8" marker-end="url(#ah)"/>
+<circle cx="1037.3" cy="502" r="13" fill="#1F1F1F"/>
+<text x="1037.3" y="507" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<text x="1085.3" y="518" font-size="18.5" fill="#3B3B3B">槽位检查：缺出发地 / 目的地 → 追问，最多 2 轮</text>
+<line x1="1009.3" y1="606" x2="1402.0" y2="606" stroke="#1F1F1F" stroke-width="1.8" marker-end="url(#ah)"/>
+<circle cx="1029.3" cy="606" r="13" fill="#1F1F1F"/>
+<text x="1029.3" y="611" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<text x="1206.7" y="591.0" font-size="18.5" fill="#3B3B3B" text-anchor="middle">12306 / 高德天气 / Tavily 搜索</text>
+<line x1="1404.0" y1="698" x2="1011.3" y2="698" stroke="#1F1F1F" stroke-width="1.8" marker-end="url(#ah)"/>
+<circle cx="1384.0" cy="698" r="13" fill="#1F1F1F"/>
+<text x="1384.0" y="703" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">5</text>
+<text x="1206.7" y="683.0" font-size="18.5" fill="#3B3B3B" text-anchor="middle">结构化结果</text>
+<line x1="997.3" y1="790" x2="198.0" y2="790" stroke="#1F1F1F" stroke-width="1.8" marker-end="url(#ah)"/>
+<circle cx="977.3" cy="790" r="13" fill="#1F1F1F"/>
+<text x="977.3" y="795" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">6</text>
+<text x="596.7" y="775.0" font-size="18.5" fill="#3B3B3B" text-anchor="middle">拼好的表 / 天气块 / 带来源的列表</text>
+<line x1="997.3" y1="882" x2="604.7" y2="882" stroke="#1F1F1F" stroke-width="1.8" marker-end="url(#ah)"/>
+<circle cx="977.3" cy="882" r="13" fill="#1F1F1F"/>
+<text x="977.3" y="887" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">7</text>
+<text x="800.0" y="843.0" font-size="18.5" fill="#3B3B3B" text-anchor="middle">（失败）返回 None →</text>
+<text x="800.0" y="867.0" font-size="18.5" fill="#3B3B3B" text-anchor="middle">重新分流，改由模型路由</text>
+<rect x="556.7" y="945.0" width="893.3" height="58.0" rx="6" fill="#FFF4C6" stroke="#E7D28A" stroke-width="1.5"/>
+<text x="1003.3" y="975.0" font-size="19" fill="#4A3A00" text-anchor="middle">direct / weather / lookup 都不进状态机，也不让模型写数字</text>
+<text x="40" y="1190" font-size="20" fill="#111"><tspan font-weight="700">关键点：</tspan>数据由代码查、由代码写；模型只在「还要补一句」时出现。</text>
+</svg></body></html>

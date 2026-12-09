@@ -18,6 +18,11 @@ history 采用**线上真实格式**（"role: content"，role 为 user/assistant
 """
 from pydantic import BaseModel, ConfigDict, Field  # 从 pydantic 拿 BaseModel、ConfigDict、Field
 
+# 一段典型的"粘贴进来的攻略"，用来测超长输入（乘几遍就上千字）
+_PASTE = ("上海外滩：万国建筑群，夜景最佳，建议傍晚去；南京路步行街人多，注意随身物品；"
+          "豫园门票 40 元，旺季要提前预约；城隍庙小吃偏贵。苏州园林：拙政园 70 元，留园 55 元，"
+          "建议早上开门就进；平江路适合慢慢逛。杭州西湖：断桥人多，建议清晨去；灵隐寺要另买香花券。")
+
 
 class RouterCase(BaseModel):  # 定义数据模型 RouterCase，pydantic 帮着校验字段
     """单条路由评测用例（强类型；字段拼错/类型不符在导入期即报错）"""
@@ -31,6 +36,7 @@ class RouterCase(BaseModel):  # 定义数据模型 RouterCase，pydantic 帮着�
     expect_empty_skills: bool = False                    # True=技能必须为空
     channel: str = ""                                    # 期望通道；空=这条不参与通道评测
     note: str  # 字段 note：必填
+    form: dict | None = None                             # 前端表单；非空时分流器不判语义，直接按表单定通道
 
 
 CASES: list[RouterCase] = [  # CASES 是一个列表，内容在下面
@@ -82,4 +88,41 @@ CASES: list[RouterCase] = [  # CASES 是一个列表，内容在下面
     # 一项：RouterCase，展开在下面
     RouterCase(msg="我想去苏州旅行，出发地福州，9月20日出发，3天2人，预算人均3000，坐高铁，喜欢文化探索",
                planning=True, channel="agent", note="表单式完整需求"),
+
+    # ===== ⑤ 天气门禁的边界：换说法也得认，随口评价不能认 =====
+    RouterCase(msg="明天福州天气怎么样", planning=False, channel="weather", note="天气（历史 bug 里的原话）"),
+    RouterCase(msg="去杭州要带伞吗", planning=False, channel="weather", note="天气（口语，不带「天气」二字）"),
+    RouterCase(msg="厦门这两天热不热", planning=False, channel="weather", note="天气（口语）"),
+    RouterCase(msg="明天上海天气如何，适合去外滩吗", planning=False, channel="weather", note="天气 + 顺带问别的"),
+    # ===== ⑥ 直查门禁：交通词 + 日期/查询动词；有行程词就挡回去 =====
+    RouterCase(msg="后天北京到上海的航班还有余票吗", planning=False, channel="direct", note="航班（日期+余票）"),
+    RouterCase(msg="明天有去杭州的高铁吗", planning=False, channel="direct", note="高铁（日期，无查询动词）"),
+    RouterCase(msg="北京到上海的机票多少钱", planning=False, channel="direct", note="机票（「多少」算查询动词）"),
+    # ===== ⑦ 单项查询：城市/问法任一即可，改条件的除外 =====
+    RouterCase(msg="杭州有什么酒店推荐，干净一点的", planning=False, channel="lookup", note="酒店 + 附加条件"),
+    RouterCase(msg="成都晚上有什么好吃的", planning=False, channel="lookup", note="美食（时段词）"),
+    RouterCase(msg="西安有哪些景点值得去", planning=False, channel="lookup", note="景点（「哪些」）"),
+    RouterCase(msg="推荐个北京的酒店", planning=False, channel="lookup", note="酒店（问法在前）"),
+    RouterCase(msg="杭州酒店", planning=False, channel="lookup", note="酒店（只有城市，没问法）"),
+    # ===== ⑧ 同时命中两条门禁：按优先级只能走一条 =====
+    RouterCase(msg="帮我规划杭州三天，顺便看看天气", planning=True, channel="agent", note="规划优先于天气"),
+    RouterCase(msg="明天坐高铁去上海旅游", planning=False, channel="agent", note="交通词+日期，但有「旅游」"),
+    RouterCase(msg="查一下高铁票，顺便帮我规划下行程", planning=False, channel="agent", note="有「规划」「行程」，挡回直查"),
+    # ===== ⑨ 问候与口语：短问候不能进规划，问候+需求要进 =====
+    RouterCase(msg="嗨，在吗", planning=False, expect_empty_skills=True, channel="chat", note="口语问候"),
+    RouterCase(msg="谢谢啦", planning=False, expect_empty_skills=True, channel="chat", note="口语致谢（带语气词）"),
+    RouterCase(msg="你好，帮我看看杭州三天怎么玩", planning=True, channel="agent", note="问候 + 需求"),
+    RouterCase(msg="杭洲有什么好玩的", planning=False, channel="lookup", note="错别字城市名，靠问法进 lookup"),
+    # ===== ⑩ 表单：有表单不判语义，按勾选直接定通道 =====
+    RouterCase(msg="表单提交", planning=True, channel="express", note="表单勾了全程自动确认",
+               form={"auto_confirm": True}),
+    RouterCase(msg="表单提交", planning=True, channel="agent", note="表单未勾自动确认",
+               form={"auto_confirm": False}),
+
+    # ===== ⑪ 混合输入：英文 / 拼音 / 错别字 / 整段粘贴 =====
+    RouterCase(msg="帮我规划 Shanghai 三天，2 个人", planning=True, channel="agent", note="中英混说"),
+    RouterCase(msg="shanghai 有什么好吃的", planning=False, channel="lookup", note="英文城市名 + 中文问法"),
+    RouterCase(msg="苏洲有什么好玩的", planning=False, channel="lookup", note="错别字城市名"),
+    RouterCase(msg=(_PASTE * 12) + "……帮我规划一下杭州三天，2 个人", planning=True,
+               channel="agent", note="粘贴整段攻略 + 结尾诉求"),
 ]  # 列表写完了

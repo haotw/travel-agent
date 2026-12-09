@@ -33,6 +33,10 @@ def test_confirm_reply_yes(text):
     "谢谢",
     "不加了",
     "确认换酒店",
+    "不确认",
+    "不用了",              # 否定 + "了"，不是在确认
+    "取消吧",
+    "别确认了",
 ])
 def test_confirm_reply_no(text):
     assert detect_intent(text).is_confirm_reply is False, f"「{text}」不该算纯确认"
@@ -95,9 +99,23 @@ def test_requested_days(text, current, expected):
     ("从北京出发去天津", "北京", ["天津"]),           # 出发地不算目的地
     ("想去北京和天津", "北京", ["北京", "天津"]),     # 明确说"想去"，出发地也算
     ("马鞍山", "", ["马鞍山"]),                       # 长城市名里的短名不算
+    # ===== 否定：说"不去"的城市一律不算 =====
+    ("别去上海了", "", []),
+    ("不去上海，改去天津", "", ["天津"]),
+    ("上海和苏州都不去了", "", []),
+    ("不想去北京了", "北京", []),
+    ("天津站附近有什么", "", []),                     # 「天津站」是站点，不是要去天津
 ])
 def test_named_cities(text, departure, expected):
     assert named_cities(text, departure) == expected
+
+
+def test_negation_means_back_not_destination():
+    """「上海就不去了」是回退意图，不是"要去上海"：抽取层和回退层不能互相打架"""
+    intent = detect_intent("上海就不去了")
+    assert intent.wants_back("destination") is True
+    assert named_cities("上海就不去了") == []
+    assert wants_new_destination("上海就不去了") is False
 
 
 # ===== "加还是换"的短回答 =====

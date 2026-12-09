@@ -39,6 +39,20 @@ class Settings(BaseSettings):  # 定义配置类 Settings，字段从 .env 自�
     )  # Field 的参数写完了
     qwen_temperature: float = 0.7  # 字段 qwen_temperature：默认 0.7
     qwen_max_tokens: int = 8000  # 字段 qwen_max_tokens：默认 8000
+    # 主对话单次调用超时（秒）。流式调用里它是"多久没收到新内容就断"；非流式（路由、结构化提取、压缩）是整次调用上限。
+    # 行程生成是最慢的一步，120 秒是上限不是预期耗时
+    llm_timeout_s: float = Field(default=120.0, alias="LLM_TIMEOUT_S")
+    # 失败重试几次。SDK 默认 2，会把最坏耗时乘成 120×3=360 秒，所以这里压到 1
+    llm_max_retries: int = Field(default=1, alias="LLM_MAX_RETRIES")
+
+    # ============== 意图路由的韧性（超时 / 并发闸门 / 熔断） ==============
+    # 路由只输出一行 PLAN/CHAT，正常 1–3 秒；超过这个时间就别等了，按词表降级
+    router_timeout_s: float = Field(default=3.0, alias="ROUTER_TIMEOUT_S")
+    # 同时最多几个路由请求在飞。满了不排队，直接走规则（排队只会让延迟不可控）
+    router_gate: int = Field(default=8, alias="ROUTER_GATE")
+    # 连续失败几次打开熔断；打开后多少秒内直接降级，到期只放一个请求试探
+    router_fails_to_open: int = Field(default=3, alias="ROUTER_FAILS_TO_OPEN")
+    router_open_seconds: float = Field(default=30.0, alias="ROUTER_OPEN_SECONDS")
 
     # ============== LangSmith ==============
     langsmith_api_key: str = Field(default="", alias="LANGSMITH_API_KEY")  # 对应 .env 的 LANGSMITH_API_KEY，没配就用 空字符串
