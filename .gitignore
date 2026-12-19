@@ -37,3 +37,7 @@ backend/evaluation/e2e_mixed_metrics.json
 backend/_backend.log
 backend/_backend.err
 
+
+# Local review notes (do not publish)
+ITINERARY_PLANNING_ISSUES.md
+OCR*.md
