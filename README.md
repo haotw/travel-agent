@@ -9,7 +9,7 @@
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791)](https://www.postgresql.org/)
 [![MCP](https://img.shields.io/badge/MCP-Multi--Server-6B4FBB)](https://modelcontextprotocol.io/)
 
-GitHub: <https://github.com/haotw/travel-agent>
+
 
 ---
 
@@ -80,7 +80,7 @@ RouteMind 是一个面向真实旅行场景的 LLM Agent 平台。用户既可�
 |---|---|
 | 后端框架 | Python 3.13、FastAPI 0.124、Uvicorn、Starlette `StreamingResponse` |
 | Agent 编排 | LangChain 1.2、LangGraph 1.0、`langgraph-checkpoint-postgres` |
-| LLM | OpenAI 兼容接口（默认学校网关的 Qwen 模型）；DeepSeek / EVAL 裁判模型可选 |
+| LLM | OpenAI 兼容接口|
 | MCP | `langchain-mcp-adapters`、`fastmcp`；本地 stdio 服务 + 远程 HTTP 服务 |
 | 数据层 | PostgreSQL、SQLAlchemy 2、asyncpg、psycopg pool、LangGraph Store |
 | 前端 | Next.js 16、React 19、TypeScript、Redux Toolkit、Tailwind CSS |
@@ -178,10 +178,10 @@ Copy-Item .env.example .env
 编辑 `.env`，至少配置：
 
 ```dotenv
-# LLM（默认是学校 OpenAI 兼容网关；换成自己的即可）
+# LLM
 QWEN_API_KEY=your_key
-QWEN_MODEL_NAME=qwen3.8-chat
-QWEN_BASE_URL=https://api.llm.ustc.edu.cn/v1
+QWEN_MODEL_NAME=
+QWEN_BASE_URL=
 
 # 数据库
 POSTGRES_HOST=localhost
@@ -216,7 +216,7 @@ cd backend
 uv run python -m app.run
 ```
 
-> 推荐用 `python -m app.run`：Windows 下它会显式设置 `SelectorEventLoop`，避免 psycopg 在 Proactor 事件循环上报错。
+
 
 启动成功后：
 
